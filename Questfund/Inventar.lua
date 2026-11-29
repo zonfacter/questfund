@@ -1,6 +1,7 @@
 local _, addon = ...
 local container, questLog = C_Container, C_QuestLog
 local bankOpen, bankReadable = false, false
+local slotQuestContext
 
 local function plain(value)
     return not (issecretvalue and issecretvalue(value))
@@ -38,6 +39,28 @@ function addon.Place(bag)
     return "Banktasche "..(bag-(ids.BankBag_1 or ((ids.ReagentBag or 4)+1))+1)
 end
 
+local function readSlot(bag, slot, ignoreActive)
+    local item = read(container.GetContainerItemInfo, bag, slot)
+    if type(item) ~= "table" or (canaccesstable and not canaccesstable(item))
+        or not number(item.itemID) or item.itemID == 0 then return end
+
+    local quest = read(container.GetContainerItemQuestInfo, bag, slot)
+    local id, marked, active
+    if type(quest) == "table" and (not canaccesstable or canaccesstable(quest)) then
+        id = number(quest.questID) and quest.questID > 0 and quest.questID or nil
+        marked = plain(quest.isQuestItem) and quest.isQuestItem == true
+        active = not ignoreActive and plain(quest.isActive) and quest.isActive == true
+    end
+    local itemID = item.itemID
+    if addon.itemQuests[itemID] or addon.questItems[itemID] or marked or id or active then
+        return {
+            item=itemID, bag=bag, slot=slot, count=number(item.stackCount) and item.stackCount or 1,
+            id=id, marked=marked, active=active, link=stringValue(item.hyperlink),
+            name=stringValue(item.itemName), icon=number(item.iconFileID) and item.iconFileID or nil,
+        }
+    end
+end
+
 local function scan(containers, isBank)
     local records, slots = {}, 0
     for _, bag in ipairs(containers) do
@@ -45,27 +68,9 @@ local function scan(containers, isBank)
         if number(size) then
             slots = slots+size
             for slot = 1, size do
-                local item = read(container.GetContainerItemInfo, bag, slot)
-                if type(item) == "table" and (not canaccesstable or canaccesstable(item))
-                    and number(item.itemID) and item.itemID > 0 then
-                    local quest = read(container.GetContainerItemQuestInfo, bag, slot)
-                    local id, marked, active
-                    if type(quest) == "table" and (not canaccesstable or canaccesstable(quest)) then
-                        id = number(quest.questID) and quest.questID > 0 and quest.questID or nil
-                        marked = plain(quest.isQuestItem) and quest.isQuestItem == true
-                        active = not isBank and plain(quest.isActive) and quest.isActive == true
-                    end
-                    local itemID = item.itemID
-                    local link = stringValue(item.hyperlink)
-                    local name = stringValue(item.itemName)
-                    if addon.itemQuests[itemID] or addon.questItems[itemID] or marked or id or active then
-                        records[#records+1] = {
-                            item=itemID, bag=bag, slot=slot, count=number(item.stackCount) and item.stackCount or 1,
-                            id=id, marked=marked, active=active, link=link, name=name,
-                            icon=number(item.iconFileID) and item.iconFileID or nil,
-                        }
-                    end
-                end
+                -- Do not persist native activity in bank snapshots across quest log changes.
+                local item = readSlot(bag, slot, isBank)
+                if item then records[#records+1] = item end
             end
         end
     end
@@ -194,19 +199,35 @@ function addon.TurnInAmount(row, questID)
     return turnIn.amounts[row.id], false
 end
 
-local function classify(row, active, race, class, side)
+local function questContext()
+    local _, _, race = UnitRace("player")
+    local _, _, class = UnitClass("player")
+    return {active=activeQuests(), onQuest={}, race=race, class=class, side=playerSide()}
+end
+
+local function isOnQuest(id, context)
+    if context.active[id] then return true end
+    if context.onQuest[id] == nil then
+        context.onQuest[id] = read(questLog.IsOnQuest,id) == true
+    end
+    return context.onQuest[id]
+end
+
+local function classify(row, context)
     local matched, starter, wasStarter = false, false, false
     for _, packed in ipairs(addon.itemQuests[row.id] or {}) do
         local qID, flags = math.floor(packed/8), packed%8
         row.quests[qID] = flags
     end
-    row.repeats = {}
+    row.repeats, row.activeQuests = {}, {}
     for id, flags in pairs(row.quests) do
         local turnIn = addon.turnIns[id]
-        local onQuest = active[id] or read(questLog.IsOnQuest, id) == true
+        local onQuest = row.nativeActiveID == id or isOnQuest(id,context)
         if onQuest then row.active = true end
-        if (not turnIn or turnInAllowed(turnIn,side)) and questAllowed(id,onQuest,side,race,class) then
+        if (not turnIn or turnInAllowed(turnIn,context.side))
+            and questAllowed(id,onQuest,context.side,context.race,context.class) then
             matched = true
+            if onQuest then row.activeQuests[id] = true end
             if turnIn and (flags%2==1 or turnIn.amounts[row.id]) then row.repeats[#row.repeats+1] = id end
             if math.floor(flags/2)%2==1 then
                 wasStarter = true
@@ -227,6 +248,32 @@ local function classify(row, active, race, class, side)
         row.status = matched and "inactive" or "unknown"
     end
     return row.status ~= nil
+end
+
+function addon.GetSlotQuestInfo(bag, slot)
+    if not plain(bag) or type(bag) ~= "number" or not number(slot) or slot == 0 then return end
+    local item = readSlot(bag, slot)
+    if not item then return end
+    slotQuestContext = slotQuestContext or questContext()
+    local row = {
+        id=item.item, quests={}, marked=item.marked, native=item.id~=nil, active=item.active,
+        nativeActiveID=item.active and item.id or nil, count=item.count, link=item.link,
+    }
+    if item.id then row.quests[item.id] = 0 end
+    if classify(row,slotQuestContext) then return row end
+end
+
+local requestedTitles = {}
+function addon.GetQuestItemTitle(id)
+    local title = stringValue(read(questLog.GetTitleForQuestID,id))
+    if title and title ~= "" then return title end
+    title = slotQuestContext and stringValue(slotQuestContext.active[id])
+    if title and title ~= "" then return title end
+    if questLog.RequestLoadQuestByID and not requestedTitles[id] then
+        requestedTitles[id] = true
+        pcall(questLog.RequestLoadQuestByID,id)
+    end
+    return "Quest #"..id
 end
 
 local order = {inactive=1, repeatable=2, starter=3, unknown=4, active=5}
@@ -254,13 +301,10 @@ function addon.Inventory()
     collect(scan(bags),false)
     local snapshot = QuestfundDB.bank
     if snapshot then collect(snapshot.items,true) end
-    local active = activeQuests()
-    local _, _, race = UnitRace("player")
-    local _, _, class = UnitClass("player")
-    local side = playerSide()
+    local context = questContext()
     local result = {}
     for _, row in pairs(rows) do
-        if classify(row,active,race,class,side) then
+        if classify(row,context) then
             row.name = row.name or read(C_Item and C_Item.GetItemNameByID,row.id) or ("Gegenstand #"..row.id)
             result[#result+1] = row
         end
@@ -270,12 +314,12 @@ function addon.Inventory()
         if a.name ~= b.name then return a.name < b.name end
         return a.id < b.id
     end)
-    return result, bankOpen and bankReadable, snapshot and snapshot.time, active
+    return result, bankOpen and bankReadable, snapshot and snapshot.time, context.active
 end
 
 local events = CreateFrame("Frame")
 for _, event in ipairs({"ADDON_LOADED","BAG_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED",
-    "BANKFRAME_CLOSED","QUEST_LOG_UPDATE","GET_ITEM_INFO_RECEIVED","QUEST_DATA_LOAD_RESULT"}) do events:RegisterEvent(event) end
+    "BANKFRAME_CLOSED","PLAYER_ENTERING_WORLD","QUEST_LOG_UPDATE","GET_ITEM_INFO_RECEIVED","QUEST_DATA_LOAD_RESULT"}) do events:RegisterEvent(event) end
 events:SetScript("OnEvent",function(self,event,arg)
     if event == "ADDON_LOADED" then
         if arg ~= "Questfund" then return end
@@ -285,7 +329,9 @@ events:SetScript("OnEvent",function(self,event,arg)
         self:UnregisterEvent(event)
         return
     end
-    if event == "BANKFRAME_OPENED" then
+    if event == "QUEST_LOG_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
+        slotQuestContext = nil
+    elseif event == "BANKFRAME_OPENED" then
         bankOpen = true
         readBank()
     elseif event == "BANKFRAME_CLOSED" then

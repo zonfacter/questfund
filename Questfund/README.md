@@ -1,8 +1,23 @@
-# Questfund 0.4.0
+# Questfund 0.5.0
 
 Questfund durchsucht den Rucksack, die ausgerüsteten Taschen und die persönliche Bank in **World of Warcraft: Forever**. Dazu kommen Reagenzientasche und Reagenzienbank, soweit der Client sie anbietet. Öffne das Fenster mit `/questfund`. Mit Titan Panel findest du **Questfund** unter **Interface**.
 
 Öffne die Bank einmal im Spiel, damit Questfund ihre Fächer und Taschen einliest. Bei geschlossener Bank zeigt das Fenster den zuletzt erfassten Stand samt Datum und Uhrzeit. Die Taschen werden aus dem laufenden Client eingelesen.
+
+## Farbränder und Tooltips
+
+In den WoW-Standardtaschen und in der geöffneten persönlichen Bank markiert Questfund die Gegenstände direkt am Platz. Die Farben gelten auch in der kombinierten Taschenansicht.
+
+| Farbe | Bedeutung |
+| --- | --- |
+| Mint | Gehört zu einer aktiven Quest |
+| Orange | Gehört zu einer derzeit inaktiven Quest oder startet eine Quest |
+| Blau | Gegenstand für eine bekannte wiederholbare Abgabe |
+| Grau | Questgegenstand mit unklarer Zuordnung |
+
+Beim Darüberfahren zeigt der Tooltip den Queststatus und bekannte Questnamen. Bei wiederholbaren Abgaben können die benötigte Menge, der Abgabe-NPC oder das Objekt und das Gebiet dazukommen. Unter `/questfund` kannst du **Farbränder** und **Tooltips** getrennt ein- und ausschalten.
+
+## Questfund-Fenster
 
 - **Ohne aktive Quest** zeigt Gegenstände mit bekannter Questzuordnung, für die gerade keine passende Quest im Log steht.
 - **Questlog** zeigt deine aktiven Quests, auch wenn du noch keinen zugehörigen Gegenstand besitzt. Bei einem Inventarfund kannst du die zugehörigen Quests über die Pfeile oben im Detailbereich wechseln.

@@ -6,6 +6,8 @@ Find quest items in your bags and bank, see what repeatable turn-ins still need,
 
 Questfund targets **World of Warcraft: Forever 1.60.1**. The in-game interface is in German. [Download the release ZIP](https://github.com/zonfacter/questfund/releases/latest) and extract the `Questfund` folder into `Interface/AddOns`.
 
+Questfund highlights quest items directly in the default bag and personal bank slots. Mint indicates active quests, orange indicates items without an active quest or quest starters, blue indicates repeatable turn-ins, and gray indicates an unclear association. Hover to see the status, known quest names, and available turn-in details. The **Farbränder** and **Tooltips** buttons in `/questfund` control the two features independently.
+
 1. Open `/questfund` or use the optional Titan Panel launcher.
 2. Open your personal bank once to record its contents. The window shows the time of the last scan while the bank is closed.
 3. Choose **Wiederholbar** to see turn-in requirements. Click the coordinates for the world map or **Verfolgen** to start tracking directly on the minimap. Click the marker or tracker for a small zone map.

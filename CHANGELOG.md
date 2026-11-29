@@ -1,5 +1,11 @@
 # Changelog
 
+## Questfund 0.5.0
+
+- Added colored item borders to the default bags and personal bank. Colors distinguish active quests, inactive quest items and quest starters, repeatable turn-ins, and unclear associations.
+- Bag and bank item tooltips show the quest status and known quest names. Known repeatable turn-ins can also show the required quantity and turn-in location.
+- Added separate border and tooltip switches and a color legend to the Questfund window.
+
 ## Questfund 0.4.0
 
 Release for **World of Warcraft: Forever 1.60.1**.

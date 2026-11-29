@@ -25,6 +25,7 @@ function CreateFrame(kind,name,parent)
 end
 function methods:SetSize(w,h) self.width,self.height=w,h end
 function methods:SetHeight(h) self.height=h end
+function methods:SetColorTexture(...) self.rgba={...} end
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
 function methods:GetFrameLevel() return 2 end
@@ -33,12 +34,23 @@ function methods:SetTexture(asset) self.asset=asset end
 function methods:SetTexCoord(...) self.crop={...} end
 function methods:GetName() return self.name end
 function methods:CreateFontString() return CreateFrame("FontString",nil,self) end
-function methods:CreateTexture() return CreateFrame("Texture",nil,self) end
+function methods:CreateTexture(_,layer)
+    local texture=CreateFrame("Texture",nil,self)
+    texture.layer=layer
+    return texture
+end
 function methods:GetFontString() return self end
 function methods:SetText(text) self.text=text end
 function methods:GetText() return self.text or "" end
 function methods:SetScript(name,fn) self.scripts[name]=fn end
 function methods:GetScript(name) return self.scripts[name] end
+function methods:HookScript(name,hook)
+    local original=self.scripts[name]
+    self.scripts[name]=function(...)
+        if original then original(...) end
+        hook(...)
+    end
+end
 function methods:RegisterEvent(name) self.events[name]=true end
 function methods:UnregisterEvent(name) self.events[name]=nil end
 function methods:IsShown() return self.shown end
@@ -71,6 +83,43 @@ function click(text,parent)
     local f=assert(find("Button",text,parent),text)
     assert(f.enabled)
     f.scripts.OnClick(f)
+end
+
+function hooksecurefunc(object,name,hook)
+    if type(object)=="string" then object,name,hook=_G,object,name end
+    local original=assert(object[name],name)
+    object[name]=function(...)
+        original(...)
+        hook(...)
+    end
+end
+
+function makeSlot(container,bag,slot,bank)
+    local button=CreateFrame("Button",nil,container)
+    button.icon=button:CreateTexture(nil,"ARTWORK")
+    button.bagID,button.slotID=bag,slot
+    if bank then
+        function button:GetBankTabID() return self.bagID end
+        function button:GetContainerSlotID() return self.slotID end
+    else
+        function button:GetBagID() return self.bagID end
+        function button:GetID() return self.slotID end
+    end
+    return button
+end
+
+function border(button)
+    local count, rgb=0
+    for _,texture in ipairs(frames) do
+        if texture.kind=="Texture" and texture.parent==button
+            and texture.layer=="OVERLAY" and texture:IsVisible() then
+            count=count+1
+            local color=table.concat(texture.rgba, ",")
+            assert(not rgb or rgb==color,"Mixed colors in one item border")
+            rgb=color
+        end
+    end
+    return count,rgb
 end
 
 local active={}
@@ -133,10 +182,34 @@ C_Map={
 C_Minimap={GetViewRadius=function() return 100 end}
 function GetCVarBool() return rotating end
 function GetPlayerFacing() return math.pi/2 end
-Enum={BagIndex={Bank=-1,Reagentbag=5,ReagentBag=5,Reagentbank=-3,BankBag_1=6}}
+Enum={BagIndex={Bank=-1,Reagentbag=5,ReagentBag=5,Reagentbank=-3,BankBag_1=6},TooltipDataType={Item=0}}
 UIParent=CreateFrame("Frame")
 UIParent.GetWidth=function() return 1400 end
 UIParent.GetHeight=function() return 900 end
+ContainerFrame1=CreateFrame("Frame","ContainerFrame1",UIParent)
+ContainerFrameCombinedBags=CreateFrame("Frame","ContainerFrameCombinedBags",UIParent)
+ContainerFrameCombinedBags:Hide()
+for _,container in ipairs({ContainerFrame1,ContainerFrameCombinedBags}) do
+    container.items={}
+    container.EnumerateValidItems=function(self) return ipairs(self.items) end
+    container.UpdateItems=noop
+end
+function ContainerFrameUtil_EnumerateContainerFrames()
+    return ipairs(combinedBags and {ContainerFrameCombinedBags,ContainerFrame1} or {ContainerFrame1})
+end
+BankFrame=CreateFrame("Frame","BankFrame",UIParent)
+BankFrame:Hide()
+BankFrame.BankPanel=CreateFrame("Frame","BankPanel",BankFrame)
+BankFrame.BankPanel.items={}
+function BankFrame.BankPanel:EnumerateValidItems()
+    local index=0
+    return function()
+        index=index+1
+        return self.items[index]
+    end
+end
+BankFrame.BankPanel.GenerateItemSlotsForSelectedTab=noop
+BankFrame.BankPanel.RefreshAllItemsForSelectedTab=noop
 Minimap=CreateFrame("Frame","Minimap",UIParent)
 Minimap:SetSize(160,160)
 UISpecialFrames,SlashCmdList={},{}
@@ -145,8 +218,21 @@ GameTooltip={
     SetOwner=function(self,owner) self.owner=owner; self.lines={} end,
     SetText=function(self,title) self.title=title end,
     AddLine=function(self,line) self.lines[#self.lines+1]=line end,
+    GetProcessingTooltipInfo=function(self) return self.processingInfo end,
     Show=noop, Hide=function(self) self.owner=nil end,
 }
+local itemTooltipPostCalls={}
+TooltipDataProcessor={AddTooltipPostCall=function(kind,callback)
+    assert(kind==Enum.TooltipDataType.Item)
+    itemTooltipPostCalls[#itemTooltipPostCalls+1]=callback
+end}
+function hoverTooltip(tip,getter,args,append)
+    tip.lines={"Vorhandener WoW-Text"}
+    tip.processingInfo={getterName=getter,getterArgs=args,append=append}
+    for _, callback in ipairs(itemTooltipPostCalls) do callback(tip,{type=Enum.TooltipDataType.Item}) end
+    assert(tip.lines[1]=="Vorhandener WoW-Text")
+    return table.concat(tip.lines,"\n")
+end
 function Mixin(object,...)
     for i=1,select("#",...) do
         for key,value in pairs(select(i,...)) do object[key]=value end
@@ -423,5 +509,91 @@ doneStarter=false
 click("Queststart")
 assert(find("FontString","Queststart") and find("FontString","Questgeber · "))
 assert(addon.QuestStagePlaces(2,1)[1].sourceItem==16305)
+
+-- Native split-bag and pooled bank slots use live bag/slot identity.
+bags[1][5]=item(900000,"Normales Testobjekt",1)
+local repeatable=makeSlot(ContainerFrame1,0,1)
+local starter=makeSlot(ContainerFrame1,0,2)
+local questItem=makeSlot(ContainerFrame1,1,1)
+local unknown=makeSlot(ContainerFrame1,1,2)
+local ordinary=makeSlot(ContainerFrame1,1,5)
+ContainerFrame1.items={repeatable,starter,questItem,unknown,ordinary}
+ContainerFrame1:UpdateItems()
+local count,inactiveColor=border(questItem)
+local repeatCount,repeatColor=border(repeatable)
+local unknownCount,unknownColor=border(unknown)
+assert(count==4 and repeatCount==4 and unknownCount==4)
+assert(inactiveColor~=repeatColor and inactiveColor~=unknownColor and repeatColor~=unknownColor)
+assert(border(starter)==4 and border(ordinary)==0)
+assert(addon.GetSlotQuestInfo(1,1).status=="inactive")
+assert(addon.GetSlotQuestInfo(1,5)==nil)
+local info=hoverTooltip(GameTooltip,"GetBagItem",{1,1})
+assert(info:find("Questfund · Ohne aktive Quest",1,true))
+assert(info:find("Quest #98989",1,true))
+assert(hoverTooltip(GameTooltip,"GetBagItem",{1,2}):find("Questbezug unklar",1,true))
+assert(hoverTooltip(GameTooltip,"GetBagItem",{0,2}):find("Queststart",1,true))
+assert(hoverTooltip(GameTooltip,"GetBagItem",{0,1}):find("Wiederholbare Abgabe",1,true))
+
+questTitles[98989]="Testquest in den Taschen"
+setActive(98989,7837)
+fire("QUEST_LOG_UPDATE")
+local activeCount,activeColor=border(questItem)
+assert(activeCount==4 and activeColor~=inactiveColor)
+assert(addon.GetSlotQuestInfo(1,1).activeQuests[98989])
+info=hoverTooltip(GameTooltip,"GetBagItem",{1,1})
+assert(info:find("Questfund · Aktive Quest",1,true))
+assert(info:find("Testquest in den Taschen",1,true))
+info=hoverTooltip(GameTooltip,"GetBagItem",{0,1})
+assert(info:find("Aktiv · Zusätzlicher Runenstoff",1,true))
+assert(info:find("20 Stück pro Abgabe",1,true) and info:find("Vehena · Orgrimmar",1,true))
+
+combinedBags=true
+ContainerFrame1:Hide()
+ContainerFrameCombinedBags.items={makeSlot(ContainerFrameCombinedBags,1,1)}
+ContainerFrameCombinedBags:Show()
+fire("USE_COMBINED_BAGS_CHANGED")
+ContainerFrameCombinedBags:UpdateItems()
+local combined=ContainerFrameCombinedBags.items[1]
+assert(border(questItem)==0 and border(combined)==4)
+assert(select(2,border(combined))==activeColor)
+setActive()
+fire("QUEST_LOG_UPDATE")
+assert(select(2,border(combined))==inactiveColor)
+bags[1][1]=item(900001,"Aufgeräumter Platz",1)
+ContainerFrameCombinedBags:UpdateItems()
+assert(border(combined)==0)
+
+bank[6][1]=item(999997,"Aktive Beute in der Bank",1,true,98765,true)
+bank[6][2]=item(900002,"Normales Bankobjekt",1)
+local bankButton=makeSlot(BankFrame.BankPanel,6,1,true)
+BankFrame.BankPanel.items={bankButton}
+bankAvailable=true
+BankFrame:Show()
+fire("BANKFRAME_OPENED")
+BankFrame.BankPanel:GenerateItemSlotsForSelectedTab()
+assert(border(bankButton)==4 and select(2,border(bankButton))==activeColor)
+assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1}):find("Questfund · Aktive Quest",1,true))
+bankButton.slotID=2
+BankFrame.BankPanel:GenerateItemSlotsForSelectedTab()
+assert(border(bankButton)==0)
+bankButton.slotID=1
+BankFrame.BankPanel:RefreshAllItemsForSelectedTab()
+assert(border(bankButton)==4)
+
+assert(hoverTooltip(GameTooltip,"GetBagItem",{6,2})=="Vorhandener WoW-Text")
+assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1},true)=="Vorhandener WoW-Text")
+assert(hoverTooltip(GameTooltip,"GetHyperlink",{6,1})=="Vorhandener WoW-Text")
+assert(hoverTooltip({},"GetBagItem",{6,1})=="Vorhandener WoW-Text")
+click("Farbränder · An",QuestfundFenster)
+assert(QuestfundDB.slotBorders==false and border(bankButton)==0)
+assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1}):find("Questfund",1,true))
+click("Farbränder · Aus",QuestfundFenster)
+click("Tooltips · An",QuestfundFenster)
+assert(QuestfundDB.slotBorders==true and QuestfundDB.slotTooltips==false and border(bankButton)==4)
+assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1})=="Vorhandener WoW-Text")
+bankAvailable=false
+BankFrame:Hide()
+fire("BANKFRAME_CLOSED")
+assert(border(bankButton)==0)
 """)
-print("PASS: inventory, faction filtering, quest log, quest locations, world map, minimap navigation and Stopp.")
+print("PASS: inventory, quest-item borders and tooltips, faction filtering, quest log, world map and minimap navigation.")

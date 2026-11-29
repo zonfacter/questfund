@@ -8,14 +8,9 @@ local categories = {
     {"all","Alle Funde"}, {"inactive","Ohne aktive Quest"}, {"repeatable","Wiederholbar"},
     {"starter","Queststart"}, {"active","Aktiv"}, {"unknown","Unklar"}, {"questlog","Questlog"},
 }
-local status = {
-    inactive={"Ohne aktive Quest",color.amber}, repeatable={"Wiederholbare Abgabe",color.mint},
-    starter={"Startet eine Quest",color.mint}, active={"Aktive Quest",color.text},
-    unknown={"Questbezug unklar",color.amber},
-}
+local status = addon.slotStyles
 local window, refresh
-local width, height = 834, 568
-local asked = {}
+local width, height = 834, 602
 
 local function fill(parent, rgba, x, y, w, h)
     local t=parent:CreateTexture(nil,"BACKGROUND")
@@ -52,15 +47,11 @@ local function button(parent,x,y,w,h,text,click)
     return b
 end
 
-local function questTitle(id)
-    local title=C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
-    if type(title)=="string" and not (issecretvalue and issecretvalue(title)) and title~="" then return title end
-    if not asked[id] and C_QuestLog.RequestLoadQuestByID then
-        asked[id]=true
-        C_QuestLog.RequestLoadQuestByID(id)
-    end
-    return "Quest #"..id
+local function coloredStatus(key,text)
+    local r,g,b=unpack(status[key][2])
+    return ("|cff%02x%02x%02x%s|r"):format(math.floor(r*255),math.floor(g*255),math.floor(b*255),text)
 end
+local questTitle=addon.GetQuestItemTitle
 
 local function stockStatus(needed, bags, bank, bankStamp, bankLive)
     local missingInBags = math.max(0,needed-bags)
@@ -168,6 +159,24 @@ local function build()
     local detailPlaces=label(f,537,354,267,"",nil,color.muted)
     detailPlaces:SetMaxLines(8)
     local note=label(f,16,544,802,"",nil,color.muted)
+
+    local function slotToggle(x,key,text)
+        local function update(control)
+            local enabled=QuestfundDB[key]~=false
+            control:SetText(text..(enabled and " · An" or " · Aus"))
+            control.bg:SetColorTexture(unpack(enabled and color.selected or color.row))
+        end
+        local control=button(f,x,568,107,25,text,function(self)
+            QuestfundDB[key]=QuestfundDB[key]==false
+            update(self)
+            addon.RefreshQuestSlots()
+        end)
+        update(control)
+    end
+    label(f,16,575,560,table.concat({coloredStatus("active","Aktiv"),coloredStatus("inactive","Inaktiv / Queststart"),
+        coloredStatus("repeatable","Wiederholbar"),coloredStatus("unknown","Unklar")},"   ·   "),nil,color.muted)
+    slotToggle(595,"slotBorders","Farbränder")
+    slotToggle(711,"slotTooltips","Tooltips")
 
     local turnInPanel=CreateFrame("Frame",nil,f)
     turnInPanel:SetPoint("TOPLEFT",537,-179)
