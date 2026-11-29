@@ -16,6 +16,7 @@ for key in ([[
     SetClampedToScreen SetMovable EnableMouse RegisterForDrag SetFontObject SetTextInsets
     SetMaxLetters SetAutoFocus ClearFocus ClearAllPoints SetMaxLines SetTexture EnableMouseWheel SetScale
     SetMouseClickEnabled SetMouseMotionEnabled SetFrameLevel SetAlpha
+    RegisterForClicks LockHighlight UnlockHighlight
 ]]):gmatch("%S+") do methods[key]=noop end
 function CreateFrame(kind,name,parent)
     local frame=setmetatable({kind=kind,name=name,parent=parent,shown=true,enabled=true,events={},scripts={}}, {__index=methods})
@@ -23,12 +24,24 @@ function CreateFrame(kind,name,parent)
     if name then _G[name]=frame end
     return frame
 end
-function methods:SetSize(w,h) self.width,self.height=w,h end
+function methods:SetSize(w,h)
+    self.width,self.height=w,h
+    if self.scripts.OnSizeChanged then self.scripts.OnSizeChanged(self,w,h) end
+end
 function methods:SetHeight(h) self.height=h end
 function methods:SetColorTexture(...) self.rgba={...} end
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
 function methods:GetFrameLevel() return 2 end
+function methods:GetChildren()
+    local children={}
+    for _, frame in ipairs(frames) do
+        if frame.parent==self and frame.kind~="Texture" and frame.kind~="FontString" then
+            children[#children+1]=frame
+        end
+    end
+    return unpack(children)
+end
 function methods:SetPoint(...) self.anchor={...} end
 function methods:SetTexture(asset) self.asset=asset end
 function methods:SetTexCoord(...) self.crop={...} end
@@ -212,6 +225,11 @@ BankFrame.BankPanel.GenerateItemSlotsForSelectedTab=noop
 BankFrame.BankPanel.RefreshAllItemsForSelectedTab=noop
 Minimap=CreateFrame("Frame","Minimap",UIParent)
 Minimap:SetSize(160,160)
+function Minimap:GetCenter() return 400,300 end
+function Minimap:GetEffectiveScale() return 0.75 end
+cursorX,cursorY,minimapShape=300,225,"ROUND"
+function GetCursorPosition() return cursorX,cursorY end
+function GetMinimapShape() return minimapShape end
 UISpecialFrames,SlashCmdList={},{}
 GameTooltip={
     IsOwned=function(self,owner) return self.owner==owner end,
@@ -315,7 +333,44 @@ for file in (root / "Questfund.toc").read_text(encoding="utf-8").splitlines():
         lua.globals().testPinInit = frame.find("ui:Scripts/ui:OnLoad", ui).attrib["method"]
 
 lua.execute(r"""
+QuestfundDB={minimapAngle=0}
 fire("ADDON_LOADED","Questfund")
+fire("PLAYER_LOGIN")
+local minimapLauncher=assert(QuestfundMinimapButton)
+local minimapLayer=assert(minimapLauncher.parent)
+assert(minimapLayer.parent==Minimap and minimapLayer.kind=="Frame" and not minimapLayer.name)
+assert(minimapLauncher:IsVisible() and minimapLauncher.anchor[2]==Minimap)
+assert(minimapLauncher.anchor[4]>0 and math.abs(minimapLauncher.anchor[5])<1e-9)
+minimapLauncher.scripts.OnClick(minimapLauncher,"LeftButton")
+assert(QuestfundFenster:IsVisible())
+minimapLauncher.scripts.OnClick(minimapLauncher,"LeftButton")
+assert(not QuestfundFenster:IsVisible())
+
+minimapLauncher.scripts.OnDragStart(minimapLauncher,"LeftButton")
+cursorX,cursorY=240,225
+tick()
+assert(minimapLauncher.anchor[4]<0 and math.abs(minimapLauncher.anchor[5])<1e-9)
+cursorX,cursorY=360,285
+minimapLauncher.scripts.OnDragStop(minimapLauncher)
+assert(math.abs(QuestfundDB.minimapAngle-math.pi/4)<1e-9)
+assert(minimapLauncher.anchor[4]>0 and minimapLauncher.anchor[5]>0)
+assert(not minimapLauncher.scripts.OnUpdate and not QuestfundFenster:IsVisible())
+minimapLauncher.scripts.OnClick(minimapLauncher,"LeftButton") -- Drag-release must not toggle the window.
+assert(not QuestfundFenster:IsVisible())
+minimapLauncher.scripts.OnMouseDown(minimapLauncher,"LeftButton")
+minimapLauncher.scripts.OnClick(minimapLauncher,"LeftButton")
+assert(QuestfundFenster:IsVisible())
+minimapLauncher.scripts.OnClick(minimapLauncher,"LeftButton")
+local roundOffset=minimapLauncher.anchor[4]
+minimapShape="SQUARE"
+Minimap:SetSize(161,161)
+assert(minimapLauncher.anchor[4]>roundOffset*1.3 and math.abs(minimapLauncher.anchor[4]-minimapLauncher.anchor[5])<1e-9)
+minimapShape="ROUND"
+Minimap:SetSize(180,180)
+assert(minimapLauncher.anchor[4]>roundOffset)
+Minimap:SetSize(160,160)
+assert(math.abs(minimapLauncher.anchor[4]-roundOffset)<1e-9)
+
 local function byID(id)
     for _,found in ipairs(addon.Inventory()) do if found.id==id then return found end end
 end
@@ -376,6 +431,20 @@ assert(map.activePin==pin)
 map:Hide()
 assert(not map.activePin and panel:IsVisible() and find("Button","37,7 / 87,9 · Karte öffnen"))
 assert(QuestfundZielanzeige:IsShown() and QuestfundMinimapZiel:IsShown())
+assert(QuestfundMinimapZiel.parent==minimapLayer and QuestfundMinimapZiel.anchor[2]==Minimap)
+-- A collector reparenting direct minimap buttons must leave both Questfund controls in place.
+local otherLauncher=CreateFrame("Button","OtherAddonMinimapButton",Minimap)
+local collector=CreateFrame("Frame",nil,UIParent)
+collector:Hide()
+for _, child in ipairs({Minimap:GetChildren()}) do
+    if child.kind=="Button" and child.name then child.parent=collector end
+end
+assert(not otherLauncher:IsVisible())
+assert(minimapLauncher:IsVisible() and QuestfundMinimapZiel:IsVisible())
+Minimap:Hide()
+assert(not minimapLauncher:IsVisible() and not QuestfundMinimapZiel:IsVisible())
+Minimap:Show()
+assert(minimapLauncher:IsVisible() and QuestfundMinimapZiel:IsVisible())
 assert(find("FontString","Ost · 27 yd"))
 assert(math.abs(QuestfundMinimapZiel.anchor[4]-21.6)<1e-9)
 rotating=true
@@ -401,6 +470,7 @@ assert(preview:IsShown())
 playerMap=1454
 click("Stopp",QuestfundZielanzeige)
 assert(not preview:IsShown() and not QuestfundMinimapZiel:IsShown() and not QuestfundZielanzeige:IsShown())
+assert(minimapLauncher:IsVisible())
 click("Verfolgen",panel)
 assert(QuestfundZielanzeige:IsShown() and not panel:IsVisible() and not map:IsShown())
 launcher.OnClick()
@@ -596,4 +666,4 @@ BankFrame:Hide()
 fire("BANKFRAME_CLOSED")
 assert(border(bankButton)==0)
 """)
-print("PASS: inventory, quest-item borders and tooltips, faction filtering, quest log, world map and minimap navigation.")
+print("PASS: inventory, quest-item borders and tooltips, faction filtering, quest log, world map, minimap navigation and launcher.")

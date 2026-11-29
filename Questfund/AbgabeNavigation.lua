@@ -160,8 +160,9 @@ local function build()
     close:SetHighlightTexture(highlight)
     close:SetScript("OnClick",addon.StopTracking)
 
-    if Minimap then
-        minimapPin=CreateFrame("Button","QuestfundMinimapZiel",Minimap)
+    local layer=addon.GetMinimapLayer()
+    if layer then
+        minimapPin=CreateFrame("Button","QuestfundMinimapZiel",layer)
         minimapPin:SetSize(18,18)
         minimapPin:SetFrameLevel(Minimap:GetFrameLevel()+12)
         addon.DrawTurnInMarker(minimapPin,0.9)

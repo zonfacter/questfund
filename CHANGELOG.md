@@ -1,5 +1,13 @@
 # Changelog
 
+## Questfund 0.6.1
+
+- Keep the Questfund launcher and navigation pin on the minimap when OneForAll collects other add-on buttons.
+
+## Questfund 0.6.0
+
+- Added a draggable minimap icon. Left-click to open or close Questfund, or drag the icon along the minimap edge. Its position is saved per character.
+
 ## Questfund 0.5.0
 
 - Added colored item borders to the default bags and personal bank. Colors distinguish active quests, inactive quest items and quest starters, repeatable turn-ins, and unclear associations.

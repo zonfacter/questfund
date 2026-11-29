@@ -422,21 +422,22 @@ function addon.InventoryChanged()
     end)
 end
 
-local function toggle()
+function addon.ToggleWindow()
     window=window or build()
     window:SetShown(not window:IsShown())
 end
 
 SLASH_QUESTFUND1="/questfund"
 SlashCmdList.QUESTFUND=function(message)
-    if (message or ""):lower():match("^%s*stopp?%s*$") then addon.StopTracking() else toggle() end
+    if (message or ""):lower():match("^%s*stopp?%s*$") then addon.StopTracking() else addon.ToggleWindow() end
 end
 
+addon.launcherIcon="Interface\\Icons\\INV_Misc_Bag_10"
 local broker=LibStub and LibStub:GetLibrary("LibDataBroker-1.1",true)
 if broker then
     broker:NewDataObject(name,{
-        type="launcher",label="Questfund",icon="Interface\\Icons\\INV_Misc_Bag_10",
-        OnClick=toggle,
+        type="launcher",label="Questfund",icon=addon.launcherIcon,
+        OnClick=addon.ToggleWindow,
         OnTooltipShow=function(tip)
             tip:AddLine("Questfund")
             tip:AddLine("Taschen und Bank auf Questgegenstände prüfen.")
