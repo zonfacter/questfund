@@ -48,7 +48,7 @@ local function button(parent,x,y,w,h,text,click)
 end
 
 local function coloredStatus(key,text)
-    local r,g,b=unpack(status[key][2])
+    local r,g,b=addon.GetBorderColor(key)
     return ("|cff%02x%02x%02x%s|r"):format(math.floor(r*255),math.floor(g*255),math.floor(b*255),text)
 end
 local questTitle=addon.GetQuestItemTitle
@@ -85,7 +85,14 @@ local function build()
     grip:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
     label(grip,16,9,330,"Questfund","GameFontNormalLarge")
     label(grip,16,32,480,"Questgegenstände und Queststandorte",nil,color.muted)
-    local bankStatus=label(f,540,19,240,"",nil,color.muted)
+    local results=CreateFrame("Frame",nil,f)
+    results:SetAllPoints(f)
+    local settings=CreateFrame("Frame",nil,f)
+    settings:SetPoint("TOPLEFT",16,-61)
+    settings:SetSize(802,467)
+    settings:Hide()
+    local refreshSettings=addon.CreateBorderSettings(settings,fill,label,button,color)
+    local bankStatus=label(results,537,91,281,"",nil,color.muted)
     bankStatus:SetJustifyH("RIGHT")
     button(f,789,11,29,26,"×",function() f:Hide() end)
 
@@ -95,13 +102,13 @@ local function build()
     local widths={101,150,118,101,82,85,101}
     for i, entry in ipairs(categories) do
         local key=entry[1]
-        filters[i]=button(f,x,61,widths[i],27,entry[2],function()
+        filters[i]=button(results,x,61,widths[i],27,entry[2],function()
             filter,page,selected=key,1,nil
             refresh()
         end)
         x=x+widths[i]+7
     end
-    local search=CreateFrame("EditBox",nil,f)
+    local search=CreateFrame("EditBox",nil,results)
     search:SetPoint("TOPLEFT",16,-102)
     search:SetSize(496,27)
     search:SetFontObject(GameFontHighlightSmall)
@@ -118,9 +125,9 @@ local function build()
         if f:IsShown() then refresh() end
     end)
 
-    local empty=label(f,16,149,490,"", "GameFontHighlight", color.muted)
+    local empty=label(results,16,149,490,"", "GameFontHighlight", color.muted)
     for i=1,8 do
-        local r=button(f,16,142+(i-1)*38,496,35,"",function(self)
+        local r=button(results,16,142+(i-1)*38,496,35,"",function(self)
             selected=self.entry.id
             refresh()
         end)
@@ -143,22 +150,22 @@ local function build()
         r:SetScript("OnHide",r:GetScript("OnLeave"))
         rows[i]=r
     end
-    local prev=button(f,16,458,37,24,"‹",function() page=page-1; refresh() end)
-    local nextPage=button(f,475,458,37,24,"›",function() page=page+1; refresh() end)
-    local count=label(f,59,463,406,"",nil,color.muted)
+    local prev=button(results,16,458,37,24,"‹",function() page=page-1; refresh() end)
+    local nextPage=button(results,475,458,37,24,"›",function() page=page+1; refresh() end)
+    local count=label(results,59,463,406,"",nil,color.muted)
     count:SetJustifyH("CENTER")
-    f:EnableMouseWheel(true)
-    f:SetScript("OnMouseWheel",function(_,delta) page=page+(delta<0 and 1 or -1); refresh() end)
+    results:EnableMouseWheel(true)
+    results:SetScript("OnMouseWheel",function(_,delta) page=page+(delta<0 and 1 or -1); refresh() end)
 
-    fill(f,color.panel,524,102,294,430)
-    local detailTitle=label(f,537,115,267,"","GameFontNormalLarge")
+    fill(results,color.panel,524,102,294,430)
+    local detailTitle=label(results,537,115,267,"","GameFontNormalLarge")
     detailTitle:SetMaxLines(2)
-    local detailStatus=label(f,537,156,267,"","GameFontHighlight",color.mint)
-    local detailQuests=label(f,537,185,267,"",nil,color.text)
+    local detailStatus=label(results,537,156,267,"","GameFontHighlight",color.mint)
+    local detailQuests=label(results,537,185,267,"",nil,color.text)
     detailQuests:SetMaxLines(10)
-    local detailPlaces=label(f,537,354,267,"",nil,color.muted)
+    local detailPlaces=label(results,537,354,267,"",nil,color.muted)
     detailPlaces:SetMaxLines(8)
-    local note=label(f,16,544,802,"",nil,color.muted)
+    local note=label(results,16,544,802,"",nil,color.muted)
 
     local function slotToggle(x,key,text)
         local function update(control)
@@ -173,12 +180,24 @@ local function build()
         end)
         update(control)
     end
-    label(f,16,575,560,table.concat({coloredStatus("active","Aktiv"),coloredStatus("inactive","Inaktiv / Queststart"),
-        coloredStatus("repeatable","Wiederholbar"),coloredStatus("unknown","Unklar")},"   ·   "),nil,color.muted)
+    local legend=label(results,16,575,560,"",nil,color.muted)
     slotToggle(595,"slotBorders","Farbränder")
     slotToggle(711,"slotTooltips","Tooltips")
 
-    local turnInPanel=CreateFrame("Frame",nil,f)
+    local foundTab,settingsTab
+    local function showSettings(open)
+        search:ClearFocus()
+        results:SetShown(not open)
+        settings:SetShown(open)
+        foundTab.bg:SetColorTexture(unpack(open and color.row or color.selected))
+        settingsTab.bg:SetColorTexture(unpack(open and color.selected or color.row))
+        if open then refreshSettings() else refresh() end
+    end
+    foundTab=button(f,543,11,108,26,"Funde",function() showSettings(false) end)
+    settingsTab=button(f,660,11,119,26,"Farbränder",function() showSettings(true) end)
+    foundTab.bg:SetColorTexture(unpack(color.selected))
+
+    local turnInPanel=CreateFrame("Frame",nil,results)
     turnInPanel:SetPoint("TOPLEFT",537,-179)
     turnInPanel:SetSize(267,256)
     local turnIndex, placeIndex, detailItem, detailQuest, stage = 1, 1
@@ -348,6 +367,10 @@ local function build()
     end
 
     function refresh()
+        if not results:IsShown() then return end
+        legend:SetText(table.concat({coloredStatus("active","Aktiv"),coloredStatus("inactive","Inaktiv"),
+            coloredStatus("starter","Queststart"),coloredStatus("repeatable","Wiederholbar"),
+            coloredStatus("unknown","Unklar")},"   ·   "))
         local entries, open, last, active = addon.Inventory()
         local questlog=filter=="questlog"
         bankStatus:SetShown(not questlog)
@@ -406,7 +429,7 @@ local function build()
     end
     f:SetScript("OnShow",function()
         f:SetScale(math.min(1,UIParent:GetWidth()/(width+20),UIParent:GetHeight()/(height+20)))
-        refresh()
+        if settings:IsShown() then refreshSettings() else refresh() end
     end)
     f:SetScript("OnHide",function() search:ClearFocus() end)
     return f

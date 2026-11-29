@@ -1,5 +1,10 @@
 # Changelog
 
+## Questfund 0.7.0
+
+- Added a **Farbränder** tab with a live preview, a separate color picker for each of the five item statuses, a glow slider, and optional pulsing.
+- Border preferences are saved per character. Restore the default colors and effects with **Standardwerte**.
+
 ## Questfund 0.6.1
 
 - Keep the Questfund launcher and navigation pin on the minimap when OneForAll collects other add-on buttons.

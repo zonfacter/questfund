@@ -8,6 +8,8 @@ Questfund targets **World of Warcraft: Forever 1.60.1**. The in-game interface i
 
 Questfund highlights quest items directly in the default bag and personal bank slots. Mint indicates active quests, orange indicates items without an active quest or quest starters, blue indicates repeatable turn-ins, and gray indicates an unclear association. Hover to see the status, known quest names, and available turn-in details. The **Farbränder** and **Tooltips** buttons in `/questfund` control the two features independently.
 
+Open the **Farbränder** tab to customize all five status colors. The live preview shows the effect of the glow slider and the optional pulse. Settings are saved per character, and **Standardwerte** restores the defaults.
+
 1. Open `/questfund`, click the minimap icon, or use the optional Titan Panel launcher. Drag the minimap icon with the left mouse button to move it along the edge. Its position is saved per character.
 2. Open your personal bank once to record its contents. The window shows the time of the last scan while the bank is closed.
 3. Choose **Wiederholbar** to see turn-in requirements. Click the coordinates for the world map or **Verfolgen** to start tracking directly on the minimap. Click the marker or tracker for a small zone map.

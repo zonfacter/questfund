@@ -8,15 +8,18 @@ root = Path(__file__).resolve().parents[1] / "Questfund"
 lua = LuaRuntime()
 lua.execute(r"""
 local frames={}
+local animationGroups={}
 local methods={}
 local noop=function() end
 for key in ([[
-    SetAllPoints SetColorTexture SetFontString SetWidth SetTextColor
+    SetAllPoints SetColorTexture SetFontString SetTextColor
     SetJustifyH SetNormalFontObject SetDisabledFontObject SetHighlightTexture SetFrameStrata
     SetClampedToScreen SetMovable EnableMouse RegisterForDrag SetFontObject SetTextInsets
     SetMaxLetters SetAutoFocus ClearFocus ClearAllPoints SetMaxLines SetTexture EnableMouseWheel SetScale
-    SetMouseClickEnabled SetMouseMotionEnabled SetFrameLevel SetAlpha
+    SetMouseClickEnabled SetMouseMotionEnabled SetFrameLevel
     RegisterForClicks LockHighlight UnlockHighlight
+    SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture
+    SetFromAlpha SetToAlpha SetDuration SetLooping SetOrder SetSmoothing SetDesaturated
 ]]):gmatch("%S+") do methods[key]=noop end
 function CreateFrame(kind,name,parent)
     local frame=setmetatable({kind=kind,name=name,parent=parent,shown=true,enabled=true,events={},scripts={}}, {__index=methods})
@@ -29,7 +32,21 @@ function methods:SetSize(w,h)
     if self.scripts.OnSizeChanged then self.scripts.OnSizeChanged(self,w,h) end
 end
 function methods:SetHeight(h) self.height=h end
+function methods:SetWidth(w) self.width=w end
 function methods:SetColorTexture(...) self.rgba={...} end
+function methods:SetVertexColor(...) self.vertexColor={...} end
+function methods:SetBlendMode(mode) self.blendMode=mode end
+function methods:SetAlpha(alpha) self.alpha=alpha end
+function methods:GetAlpha() return self.alpha or 1 end
+function methods:SetMinMaxValues(minimum,maximum) self.minimum,self.maximum=minimum,maximum end
+function methods:GetMinMaxValues() return self.minimum,self.maximum end
+function methods:SetValue(value)
+    value=math.min(self.maximum,math.max(self.minimum,value))
+    if self.value==value then return end
+    self.value=value
+    if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self,value) end
+end
+function methods:GetValue() return self.value end
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
 function methods:GetFrameLevel() return 2 end
@@ -52,6 +69,18 @@ function methods:CreateTexture(_,layer)
     texture.layer=layer
     return texture
 end
+function methods:CreateAnimationGroup()
+    local group=setmetatable({parent=self},{__index=methods})
+    animationGroups[#animationGroups+1]=group
+    return group
+end
+function methods:CreateAnimation(kind)
+    assert(kind=="Alpha")
+    return setmetatable({},{__index=methods})
+end
+function methods:IsPlaying() return self.playing or false end
+function methods:Play() self.playing=true end
+function methods:Stop() self.playing=false end
 function methods:GetFontString() return self end
 function methods:SetText(text) self.text=text end
 function methods:GetText() return self.text or "" end
@@ -87,13 +116,14 @@ function tick()
         if frame:IsVisible() and frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame,0.2) end
     end
 end
-function find(kind,text,parent)
+function find(kind,text,parent,exact)
     for _,f in ipairs(frames) do
-        if f.kind==kind and f:IsVisible() and (not parent or f.parent==parent) and f:GetText():find(text,1,true) then return f end
+        if f.kind==kind and f:IsVisible() and (not parent or f.parent==parent)
+            and (f:GetText()==text or not exact and f:GetText():find(text,1,true)) then return f end
     end
 end
-function click(text,parent)
-    local f=assert(find("Button",text,parent),text)
+function click(text,parent,exact)
+    local f=assert(find("Button",text,parent,exact),text)
     assert(f.enabled)
     f.scripts.OnClick(f)
 end
@@ -121,11 +151,21 @@ function makeSlot(container,bag,slot,bank)
     return button
 end
 
+local function isChild(frame,ancestor)
+    local parent=frame.parent
+    while parent and parent~=ancestor do parent=parent.parent end
+    return parent==ancestor
+end
+
+local function isBorderEdge(texture,button)
+    return texture.kind=="Texture" and isChild(texture,button) and texture.layer=="OVERLAY"
+        and texture.rgba and texture.blendMode~="ADD" and texture:IsVisible()
+end
+
 function border(button)
     local count, rgb=0
     for _,texture in ipairs(frames) do
-        if texture.kind=="Texture" and texture.parent==button
-            and texture.layer=="OVERLAY" and texture:IsVisible() then
+        if isBorderEdge(texture,button) then
             count=count+1
             local color=table.concat(texture.rgba, ",")
             assert(not rgb or rgb==color,"Mixed colors in one item border")
@@ -133,6 +173,30 @@ function border(button)
         end
     end
     return count,rgb
+end
+
+function hasBorderColor(ancestor,color)
+    for _,texture in ipairs(frames) do
+        if isBorderEdge(texture,ancestor) and table.concat(texture.rgba,",")==color then return true end
+    end
+    return false
+end
+
+function glowOpacity(button)
+    for _,texture in ipairs(frames) do
+        if texture.kind=="Texture" and isChild(texture,button)
+            and texture.blendMode=="ADD" and texture:IsVisible() then
+            return texture:GetAlpha()
+        end
+    end
+    return 0
+end
+
+function isBlinking(button)
+    for _,group in ipairs(animationGroups) do
+        if isChild(group,button) and group:IsPlaying() then return true end
+    end
+    return false
 end
 
 local active={}
@@ -239,6 +303,25 @@ GameTooltip={
     GetProcessingTooltipInfo=function(self) return self.processingInfo end,
     Show=noop, Hide=function(self) self.owner=nil end,
 }
+ColorPickerFrame={}
+function ColorPickerFrame:SetupColorPickerAndShow(info)
+    self.info=info
+    self.r,self.g,self.b=info.r,info.g,info.b
+    self.shown=true
+end
+function ColorPickerFrame:GetExtraInfo() return self.info and self.info.extraInfo end
+function ColorPickerFrame:IsShown() return self.shown end
+function ColorPickerFrame:Hide() self.shown=false end
+function ColorPickerFrame:GetColorRGB() return self.r,self.g,self.b end
+function ColorPickerFrame:ChooseColor(r,g,b)
+    self.r,self.g,self.b=r,g,b
+    self.info.swatchFunc()
+end
+function ColorPickerFrame:Cancel()
+    local info=self.info
+    info.cancelFunc({r=info.r,g=info.g,b=info.b})
+    self:Hide()
+end
 local itemTooltipPostCalls={}
 TooltipDataProcessor={AddTooltipPostCall=function(kind,callback)
     assert(kind==Enum.TooltipDataType.Item)
@@ -661,9 +744,73 @@ click("Farbränder · Aus",QuestfundFenster)
 click("Tooltips · An",QuestfundFenster)
 assert(QuestfundDB.slotBorders==true and QuestfundDB.slotTooltips==false and border(bankButton)==4)
 assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1})=="Vorhandener WoW-Text")
+
+-- The settings tab edits the live bag, bank, and preview borders independently of tooltips.
+bags[1][1]=item(999999,"Aktive Beute in der Tasche",1,true,98989,true)
+ContainerFrameCombinedBags:UpdateItems()
+assert(select(2,border(combined))==activeColor)
+local defaultGlow=addon.GetBorderGlow()
+local defaultOpacity=glowOpacity(bankButton)
+local savedAngle=QuestfundDB.minimapAngle
+local savedBank=QuestfundDB.bank
+local defaultColors={}
+for _,status in ipairs({"active","inactive","starter","repeatable","unknown"}) do
+    defaultColors[status]=table.concat({addon.GetBorderColor(status)},",")
+end
+assert(not addon.GetBorderBlink() and not isBlinking(bankButton))
+
+click("Farbränder",QuestfundFenster,true)
+assert(not find("Button","Wiederholbar"))
+local slider=assert(find("Slider",""))
+local minimum,maximum=slider:GetMinMaxValues()
+assert(minimum==0 and maximum==100 and slider:GetValue()==defaultGlow)
+slider:SetValue(0)
+assert(addon.GetBorderGlow()==0 and border(bankButton)==4 and glowOpacity(bankButton)==0)
+slider:SetValue(100)
+assert(addon.GetBorderGlow()==100 and glowOpacity(bankButton)>defaultOpacity)
+assert(glowOpacity(bankButton)==glowOpacity(combined))
+
+click("Farbe wählen")
+assert(ColorPickerFrame:IsShown() and not ColorPickerFrame.info.hasOpacity)
+ColorPickerFrame:ChooseColor(0.125,0.75,0.25)
+local customColor="0.125,0.75,0.25,1"
+assert(select(2,border(combined))==customColor and select(2,border(bankButton))==customColor)
+assert(hasBorderColor(QuestfundFenster,customColor))
+assert(table.concat({addon.GetBorderColor("inactive")},",")==defaultColors.inactive)
+ColorPickerFrame:Cancel()
+assert(select(2,border(combined))==activeColor and select(2,border(bankButton))==activeColor)
+assert(not hasBorderColor(QuestfundFenster,customColor))
+
+click("Farbe wählen")
+ColorPickerFrame:ChooseColor(0.125,0.75,0.25)
+ColorPickerFrame:Hide() -- Confirms the currently previewed color.
+addon.SetBorderColor("starter",0.25,0.5,0.75)
+assert(table.concat({addon.GetBorderColor("starter")},",")=="0.25,0.5,0.75")
+assert(table.concat({addon.GetBorderColor("inactive")},",")==defaultColors.inactive)
+click("Blinken · Aus")
+assert(addon.GetBorderBlink() and isBlinking(combined) and isBlinking(bankButton))
+bankButton.slotID=2
+BankFrame.BankPanel:GenerateItemSlotsForSelectedTab()
+assert(border(bankButton)==0 and not isBlinking(bankButton) and glowOpacity(bankButton)==0)
+bankButton.slotID=1
+BankFrame.BankPanel:RefreshAllItemsForSelectedTab()
+assert(select(2,border(bankButton))==customColor and isBlinking(bankButton))
+click("Funde",QuestfundFenster,true)
+assert(find("Button","Wiederholbar") and select(2,border(combined))==customColor)
+click("Farbränder",QuestfundFenster,true)
+assert(slider:GetValue()==100 and find("Button","Blinken · An"))
+
+click("Standardwerte")
+assert(slider:GetValue()==defaultGlow and addon.GetBorderGlow()==defaultGlow)
+assert(not addon.GetBorderBlink() and not isBlinking(combined) and not isBlinking(bankButton))
+for status,color in pairs(defaultColors) do assert(table.concat({addon.GetBorderColor(status)},",")==color) end
+assert(select(2,border(combined))==activeColor and select(2,border(bankButton))==activeColor)
+assert(QuestfundDB.minimapAngle==savedAngle and QuestfundDB.bank==savedBank)
+assert(QuestfundDB.slotBorders==true and QuestfundDB.slotTooltips==false)
+
 bankAvailable=false
 BankFrame:Hide()
 fire("BANKFRAME_CLOSED")
 assert(border(bankButton)==0)
 """)
-print("PASS: inventory, quest-item borders and tooltips, faction filtering, quest log, world map, minimap navigation and launcher.")
+print("PASS: inventory, appearance settings, quest-item borders and tooltips, faction filtering, quest log, world map, minimap navigation and launcher.")

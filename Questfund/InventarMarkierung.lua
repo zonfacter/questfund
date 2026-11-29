@@ -11,15 +11,108 @@ addon.slotStyles = styles
 
 local borders, watched = {}, {}
 local pending
+local defaultGlow = 35
 local function enabled(key)
     return type(QuestfundDB) ~= "table" or QuestfundDB[key] ~= false
 end
 
-local function createBorder(button)
+local function settings(create)
+    local saved = type(QuestfundDB) == "table" and QuestfundDB.borderSettings
+    if type(saved) == "table" then return saved end
+    if create then
+        QuestfundDB.borderSettings = {}
+        return QuestfundDB.borderSettings
+    end
+end
+
+local function unit(value)
+    if type(value) == "number" and math.abs(value) < math.huge then
+        return math.min(1,math.max(0,value))
+    end
+end
+
+function addon.GetBorderColor(status)
+    local saved = settings()
+    local rgb = saved and type(saved.colors) == "table" and saved.colors[status]
+    if type(rgb) == "table" then
+        local r,g,b = unit(rgb[1]),unit(rgb[2]),unit(rgb[3])
+        if r and g and b then return r,g,b end
+    end
+    local default = styles[status] and styles[status][2] or styles.unknown[2]
+    return default[1],default[2],default[3]
+end
+
+function addon.SetBorderColor(status,r,g,b)
+    r,g,b = unit(r),unit(g),unit(b)
+    if not (styles[status] and r and g and b) then return end
+    local saved = settings(true)
+    if type(saved.colors) ~= "table" then saved.colors = {} end
+    saved.colors[status] = {r,g,b}
+    addon.RefreshQuestSlots()
+end
+
+function addon.GetBorderGlow()
+    local saved = settings()
+    local glow = saved and saved.glow
+    if type(glow) ~= "number" or not (math.abs(glow) < math.huge) then return defaultGlow end
+    return math.floor(math.min(100,math.max(0,glow))+0.5)
+end
+
+function addon.SetBorderGlow(value)
+    if type(value) ~= "number" or not (math.abs(value) < math.huge) then return end
+    settings(true).glow = math.floor(math.min(100,math.max(0,value))+0.5)
+    addon.RefreshQuestSlots()
+end
+
+function addon.GetBorderBlink()
+    local saved = settings()
+    return saved ~= nil and saved.blink == true
+end
+
+function addon.SetBorderBlink(value)
+    settings(true).blink = value == true
+    addon.RefreshQuestSlots()
+end
+
+function addon.ResetBorderSettings()
+    QuestfundDB.borderSettings = nil
+    addon.RefreshQuestSlots()
+end
+
+local function syncAnimation(border)
+    local layer,animation = border.layer,border.animation
+    if border.blink and layer:IsVisible() then
+        if not animation then
+            animation = layer:CreateAnimationGroup()
+            animation:SetLooping("BOUNCE")
+            local fade = animation:CreateAnimation("Alpha")
+            fade:SetFromAlpha(1)
+            fade:SetToAlpha(0.42)
+            fade:SetDuration(0.7)
+            border.animation = animation
+        end
+        if not animation:IsPlaying() then animation:Play() end
+    else
+        if animation and animation:IsPlaying() then animation:Stop() end
+        layer:SetAlpha(1)
+    end
+end
+
+function addon.CreateQuestBorder(button)
     local icon = button.icon or button.Icon or button
+    local layer = CreateFrame("Frame",nil,button)
+    layer:SetAllPoints(button)
+    layer:SetFrameLevel(button:GetFrameLevel()+1)
+    layer:Hide()
+    local glow = layer:CreateTexture(nil,"OVERLAY",nil,5)
+    glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+    glow:SetBlendMode("ADD")
+    glow:SetDesaturated(true)
+    glow:SetPoint("TOPLEFT",icon,"TOPLEFT",-10,10)
+    glow:SetPoint("BOTTOMRIGHT",icon,"BOTTOMRIGHT",10,-10)
     local edges = {}
     for _, corner in ipairs({"TOP", "BOTTOM"}) do
-        local edge = button:CreateTexture(nil,"OVERLAY",nil,6)
+        local edge = layer:CreateTexture(nil,"OVERLAY",nil,6)
         local offset = corner == "TOP" and -1 or 1
         edge:SetPoint(corner.."LEFT",icon,corner.."LEFT",1,offset)
         edge:SetPoint(corner.."RIGHT",icon,corner.."RIGHT",-1,offset)
@@ -27,28 +120,47 @@ local function createBorder(button)
         edges[#edges+1] = edge
     end
     for _, side in ipairs({"LEFT", "RIGHT"}) do
-        local edge = button:CreateTexture(nil,"OVERLAY",nil,6)
+        local edge = layer:CreateTexture(nil,"OVERLAY",nil,6)
         local offset = side == "LEFT" and 1 or -1
         edge:SetPoint("TOP"..side,icon,"TOP"..side,offset,-3)
         edge:SetPoint("BOTTOM"..side,icon,"BOTTOM"..side,offset,3)
         edge:SetWidth(2)
         edges[#edges+1] = edge
     end
-    return edges
+    local border = {layer=layer,edges=edges,glow=glow}
+    layer:SetScript("OnShow",function() syncAnimation(border) end)
+    layer:SetScript("OnHide",function()
+        local animation = border.animation
+        if animation and animation:IsPlaying() then animation:Stop() end
+        layer:SetAlpha(1)
+    end)
+    return border
+end
+
+function addon.UpdateQuestBorder(border,status)
+    local visible = styles[status] ~= nil
+    border.blink = visible and addon.GetBorderBlink()
+    if visible then
+        local r,g,b = addon.GetBorderColor(status)
+        local strength = addon.GetBorderGlow()
+        for _, edge in ipairs(border.edges) do edge:SetColorTexture(r,g,b,1) end
+        border.glow:SetVertexColor(r,g,b)
+        border.glow:SetAlpha(strength/100)
+        border.glow:SetShown(strength>0)
+    end
+    border.layer:SetShown(visible)
+    syncAnimation(border)
 end
 
 local function drawSlot(button, bag, slot)
     local row = enabled("slotBorders") and addon.GetSlotQuestInfo(bag,slot)
-    local style = row and styles[row.status]
+    local status = row and row.status
     local border = borders[button]
-    if style and not border then
-        border = createBorder(button)
+    if status and not border then
+        border = addon.CreateQuestBorder(button)
         borders[button] = border
     end
-    for _, edge in ipairs(border or {}) do
-        if style then edge:SetColorTexture(unpack(style[2])) end
-        edge:SetShown(not not style)
-    end
+    if border then addon.UpdateQuestBorder(border,status) end
 end
 
 local function updateBags(frame)
@@ -109,7 +221,7 @@ local function addQuestInfo(tooltip)
     if not row then return end
 
     local style = styles[row.status]
-    local r,g,b = unpack(style[2])
+    local r,g,b = addon.GetBorderColor(row.status)
     tooltip:AddLine(" ")
     tooltip:AddLine("Questfund · "..style[1],r,g,b,true)
     local quests, repeatable = {}, {}
