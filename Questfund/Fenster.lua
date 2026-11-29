@@ -1,12 +1,9 @@
 local name, addon = ...
+local T = addon.Text
 local color = {
     window={0.068,0.091,0.105,1}, panel={0.095,0.132,0.149,1}, row={0.114,0.154,0.172,1},
     selected={0.16,0.34,0.29,1}, mint={0.54,0.89,0.74,1}, amber={0.98,0.76,0.46,1},
     text={0.93,0.96,0.95,1}, muted={0.70,0.77,0.79,1},
-}
-local categories = {
-    {"all","Alle Funde"}, {"inactive","Ohne aktive Quest"}, {"repeatable","Wiederholbar"},
-    {"starter","Queststart"}, {"active","Aktiv"}, {"unknown","Unklar"}, {"questlog","Questlog"},
 }
 local status = addon.slotStyles
 local window, refresh
@@ -55,16 +52,30 @@ local questTitle=addon.GetQuestItemTitle
 
 local function stockStatus(needed, bags, bank, bankStamp, bankLive)
     local missingInBags = math.max(0,needed-bags)
-    if missingInBags == 0 then return "Fehlen 0 · genug in den Taschen",color.mint end
-    if not bankStamp then return ("In Taschen fehlen %d · Bank unbekannt"):format(missingInBags),color.amber end
+    if missingInBags == 0 then return T("Fehlen 0 · genug in den Taschen","0 missing · enough in bags"),color.mint end
+    if not bankStamp then
+        return T("In Taschen fehlen %d · Bank unbekannt","%d missing from bags · bank unknown"):format(missingInBags),color.amber
+    end
     local retrieve = math.min(bank,missingInBags)
-    local missing = ("Fehlen %d"):format(missingInBags-retrieve)
-    if retrieve > 0 then missing=missing..(" · %d aus Bank holen"):format(retrieve) end
-    if not bankLive then missing=missing.." (Bankstand)" end
+    local missing = T("Fehlen %d","%d missing"):format(missingInBags-retrieve)
+    if retrieve > 0 then missing=missing..T(" · %d aus Bank holen"," · take %d from bank"):format(retrieve) end
+    if not bankLive then missing=missing..T(" (Bankstand)"," (last bank scan)") end
     return missing,retrieve == missingInBags and color.mint or color.amber
 end
 
 local function build()
+    local categories = {
+        {"all",T("Alle Funde","All Items")}, {"inactive",T("Ohne aktive Quest","No Active Quest")},
+        {"repeatable",T("Wiederholbar","Repeatable")}, {"starter",T("Queststart","Quest Starters")},
+        {"active",T("Aktiv","Active")}, {"unknown",T("Unklar","Unclear")},
+        {"questlog",T("Questlog","Quest Log")},
+    }
+    local stageLabels = {T("Questgeber","Quest Giver"),T("Ziele","Objectives"),T("Abgabe","Turn-In")}
+    local noLocation = {
+        T("Questgeber unbekannt","Quest giver unknown"),
+        T("Keine kartierbaren Questziele","No objectives with known locations"),
+        T("Abgabestelle unbekannt","Turn-in location unknown"),
+    }
     local f=CreateFrame("Frame","QuestfundFenster",UIParent)
     f:SetSize(width,height)
     f:SetPoint("CENTER")
@@ -78,13 +89,13 @@ local function build()
     table.insert(UISpecialFrames,f:GetName())
     local grip=CreateFrame("Frame",nil,f)
     grip:SetPoint("TOPLEFT",0,-4)
-    grip:SetSize(710,47)
+    grip:SetSize(385,47)
     grip:EnableMouse(true)
     grip:RegisterForDrag("LeftButton")
     grip:SetScript("OnDragStart",function() f:StartMoving() end)
     grip:SetScript("OnDragStop",function() f:StopMovingOrSizing() end)
     label(grip,16,9,330,"Questfund","GameFontNormalLarge")
-    label(grip,16,32,480,"Questgegenstände und Queststandorte",nil,color.muted)
+    label(grip,16,32,360,T("Questgegenstände und Queststandorte","Quest items and locations"),nil,color.muted)
     local results=CreateFrame("Frame",nil,f)
     results:SetAllPoints(f)
     local settings=CreateFrame("Frame",nil,f)
@@ -116,7 +127,7 @@ local function build()
     search:SetMaxLetters(60)
     search:SetAutoFocus(false)
     fill(search,color.panel)
-    local hint=label(search,8,7,460,"Gegenstand oder Item-ID suchen",nil,color.muted)
+    local hint=label(search,8,7,460,T("Gegenstand oder Item-ID suchen","Search by item name or ID"),nil,color.muted)
     search:SetScript("OnEscapePressed",search.ClearFocus)
     search:SetScript("OnEnterPressed",search.ClearFocus)
     search:SetScript("OnTextChanged",function(self)
@@ -170,7 +181,7 @@ local function build()
     local function slotToggle(x,key,text)
         local function update(control)
             local enabled=QuestfundDB[key]~=false
-            control:SetText(text..(enabled and " · An" or " · Aus"))
+            control:SetText(text..(enabled and T(" · An"," · On") or T(" · Aus"," · Off")))
             control.bg:SetColorTexture(unpack(enabled and color.selected or color.row))
         end
         local control=button(f,x,568,107,25,text,function(self)
@@ -181,7 +192,7 @@ local function build()
         update(control)
     end
     local legend=label(results,16,575,560,"",nil,color.muted)
-    slotToggle(595,"slotBorders","Farbränder")
+    slotToggle(595,"slotBorders",T("Farbränder","Borders"))
     slotToggle(711,"slotTooltips","Tooltips")
 
     local foundTab,settingsTab
@@ -193,8 +204,11 @@ local function build()
         settingsTab.bg:SetColorTexture(unpack(open and color.selected or color.row))
         if open then refreshSettings() else refresh() end
     end
-    foundTab=button(f,543,11,108,26,"Funde",function() showSettings(false) end)
-    settingsTab=button(f,660,11,119,26,"Farbränder",function() showSettings(true) end)
+    button(f,396,11,137,26,T("English · Reload","Deutsch · Neu laden"),function()
+        addon.SetLanguage(addon.GetLanguage()=="deDE" and "enUS" or "deDE")
+    end)
+    foundTab=button(f,543,11,108,26,T("Funde","Items"),function() showSettings(false) end)
+    settingsTab=button(f,660,11,119,26,T("Farbränder","Borders"),function() showSettings(true) end)
     foundTab.bg:SetColorTexture(unpack(color.selected))
 
     local turnInPanel=CreateFrame("Frame",nil,results)
@@ -208,7 +222,7 @@ local function build()
     local title=label(turnInPanel,0,27,267,"","GameFontHighlight",color.mint)
     title:SetMaxLines(2)
     local stages={}
-    for i,text in ipairs({"Questgeber","Ziele","Abgabe"}) do
+    for i,text in ipairs(stageLabels) do
         local role=i
         stages[i]=button(turnInPanel,(i-1)*90,62,87,23,text,function() stage,placeIndex=role,1; refresh() end)
         stages[i]:GetFontString():SetTextColor(unpack(addon.questStageColors[i]))
@@ -222,11 +236,11 @@ local function build()
         if addon.OpenTurnInMap(self.destination,f) then
             addon.TrackTurnIn(self.destination)
         elseif UIErrorsFrame then
-            UIErrorsFrame:AddMessage("Questfund: Weltkarte gerade nicht verfügbar.",1,0.4,0.4)
+            UIErrorsFrame:AddMessage(T("Questfund: Weltkarte gerade nicht verfügbar.","Questfund · World map is currently unavailable."),1,0.4,0.4)
         end
     end)
     mapButton:GetFontString():SetTextColor(unpack(color.mint))
-    local trackButton=button(turnInPanel,187,142,80,23,"Verfolgen",function(self)
+    local trackButton=button(turnInPanel,187,142,80,23,T("Verfolgen","Track"),function(self)
         if self.destination and addon.TrackTurnIn(self.destination) then f:Hide() end
     end)
     local previousPlace=button(turnInPanel,211,116,25,22,"‹",function() placeIndex=placeIndex-1; refresh() end)
@@ -235,11 +249,11 @@ local function build()
     local stock=label(turnInPanel,0,189,267,"",nil,color.muted)
     local missing=label(turnInPanel,0,207,267,"")
     missing:SetMaxLines(2)
-    local materials=button(turnInPanel,0,233,182,22,"Weitere Materialien",nil)
+    local materials=button(turnInPanel,0,233,182,22,T("Weitere Materialien","Other Materials"),nil)
     local extraMaterials
     materials:SetScript("OnEnter",function(self)
         GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
-        GameTooltip:AddLine("Weitere Materialien für diese Abgabe")
+        GameTooltip:AddLine(T("Weitere Materialien für diese Abgabe","Other materials for this turn-in"))
         for _, line in ipairs(extraMaterials or {}) do GameTooltip:AddLine(line,1,1,1,true) end
         GameTooltip:Show()
     end)
@@ -256,8 +270,8 @@ local function build()
             stage=turn and 3 or active[id] and 2 or entry.status=="starter" and 1 or 3
         end
         local meta=addon.questMeta[id]
-        local level=meta and meta[1]>0 and (" · Ab Stufe %d"):format(meta[1]) or ""
-        turnCount:SetText(("%s %d / %d%s"):format(turn and "Abgabe" or "Quest",turnIndex,#questIDs,level))
+        local level=meta and meta[1]>0 and T(" · Ab Stufe %d"," · Level %d+"):format(meta[1]) or ""
+        turnCount:SetText(("%s %d / %d%s"):format(turn and stageLabels[3] or "Quest",turnIndex,#questIDs,level))
         previousTurn:SetEnabled(turnIndex>1)
         nextTurn:SetEnabled(turnIndex<#questIDs)
         previousTurn:SetShown(#questIDs>1)
@@ -286,28 +300,29 @@ local function build()
         local destination=place and place.point and addon.Destination(place,id,quest)
         if place then
             finisher:SetText(destination and destination.finisher or addon.DestinationLabel(place))
-            local where=destination and destination.zone or "Ort unbekannt"
+            local where=destination and destination.zone or T("Ort unbekannt","Location unknown")
             if #places>1 then where=where..(" · %d / %d"):format(placeIndex,#places) end
             location:SetText(where)
         else
-            finisher:SetText(({"Questgeber unbekannt","Keine kartierbaren Questziele","Abgabestelle unbekannt"})[stage])
+            finisher:SetText(noLocation[stage])
             location:SetText("")
         end
         mapButton.destination=destination
         trackButton.destination=destination
         mapButton:SetShown(destination~=nil)
         trackButton:SetShown(destination~=nil)
-        if destination then mapButton:SetText(destination.coords.." · Karte öffnen") end
+        if destination then mapButton:SetText(destination.coords..T(" · Karte öffnen"," · Open Map")) end
 
         if not turn then
             requirement:SetText(""); stock:SetText(""); missing:SetText(""); materials:Hide()
             return
         end
         local amount, liveAmount=addon.TurnInAmount(entry,id)
-        requirement:SetText(amount and ("Benötigt pro Abgabe · %d"):format(amount) or "Benötigte Menge unbekannt")
+        requirement:SetText(amount and T("Benötigt pro Abgabe · %d","Required per turn-in · %d"):format(amount)
+            or T("Benötigte Menge unbekannt","Required quantity unknown"))
         local bank=bankStamp and tostring(entry.bank) or "?"
-        local source=amount and (liveAmount and " · Questlog" or " · Classic-Referenz") or ""
-        stock:SetText(("Taschen %d · Bank %s%s"):format(entry.bags,bank,source))
+        local source=amount and (liveAmount and T(" · Questlog"," · Quest Log") or T(" · Classic-Referenz"," · Classic reference")) or ""
+        stock:SetText(T("Taschen %d · Bank %s%s","Bags %d · Bank %s%s"):format(entry.bags,bank,source))
         local message, rgba="",color.muted
         if amount then message,rgba=stockStatus(amount,entry.bags,entry.bank,bankStamp,bankLive) end
         missing:SetText(message)
@@ -322,10 +337,11 @@ local function build()
             local itemName=other and other.name or C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)
             local needed=turn.amounts[item]
             local rest=stockStatus(needed,other and other.bags or 0,other and other.bank or 0,bankStamp,bankLive)
-            extraMaterials[#extraMaterials+1]=(itemName or ("Gegenstand #"..item))..(" · %d benötigt\n%s"):format(needed,rest)
+            extraMaterials[#extraMaterials+1]=(itemName or (T("Gegenstand #","Item #")..item))
+                ..T(" · %d benötigt\n%s"," · %d required\n%s"):format(needed,rest)
         end
         materials:SetShown(#extraMaterials>0)
-        if #extraMaterials>0 then materials:SetText(("Weitere Materialien (%d)"):format(#extraMaterials)) end
+        if #extraMaterials>0 then materials:SetText(T("Weitere Materialien (%d)","Other Materials (%d)"):format(#extraMaterials)) end
     end
 
     local function details(entry, entriesByID, bankLive, bankStamp, active)
@@ -346,8 +362,8 @@ local function build()
             end
         end
         local hasQuests=#questIDs>0
-        detailTitle:SetText(entry and entry.name or "Gegenstand prüfen")
-        detailStatus:SetText(entry and (entry.isQuest and "Im Questlog" or status[entry.status][1]) or "")
+        detailTitle:SetText(entry and entry.name or T("Gegenstand prüfen","Select an item"))
+        detailStatus:SetText(entry and (entry.isQuest and T("Im Questlog","In Quest Log") or addon.GetStatusLabel(entry.status)) or "")
         detailStatus:SetTextColor(unpack(entry and status[entry.status][2] or color.muted))
         turnInPanel:SetShown(hasQuests)
         detailQuests:SetShown(not hasQuests)
@@ -355,29 +371,33 @@ local function build()
         detailPlaces:SetPoint("TOPLEFT",537,hasQuests and -441 or -354)
         if not entry then detailQuests:SetText(""); detailPlaces:SetText(""); return end
         if hasQuests then questDetails(entry,questIDs,entriesByID,bankLive,bankStamp,active)
-        else detailQuests:SetText("Für diesen Gegenstand fehlt eine verlässliche Questzuordnung.") end
+        else detailQuests:SetText(T("Für diesen Gegenstand fehlt eine verlässliche Questzuordnung.","This item's quest is unknown.")) end
         if entry.isQuest then detailPlaces:SetText(""); return end
-        local locations={"Inventarplätze"}
+        local locations={T("Inventarplätze","Inventory Slots")}
         for i=1,math.min(6,#entry.places) do
             local p=entry.places[i]
-            locations[#locations+1]=("%s · Platz %d · %d×"):format(addon.Place(p.bag),p.slot,p.count)
+            locations[#locations+1]=T("%s · Platz %d · %d×","%s · Slot %d · %d×"):format(addon.Place(p.bag),p.slot,p.count)
         end
-        if #entry.places>6 then locations[#locations+1]=("Weitere Plätze: %d"):format(#entry.places-6) end
+        if #entry.places>6 then locations[#locations+1]=T("Weitere Plätze: %d","Other slots · %d"):format(#entry.places-6) end
         detailPlaces:SetText(table.concat(locations,"\n"))
     end
 
     function refresh()
         if not results:IsShown() then return end
-        legend:SetText(table.concat({coloredStatus("active","Aktiv"),coloredStatus("inactive","Inaktiv"),
-            coloredStatus("starter","Queststart"),coloredStatus("repeatable","Wiederholbar"),
-            coloredStatus("unknown","Unklar")},"   ·   "))
+        legend:SetText(table.concat({coloredStatus("active",T("Aktiv","Active")),coloredStatus("inactive",T("Inaktiv","Inactive")),
+            coloredStatus("starter",T("Queststart","Quest Starter")),coloredStatus("repeatable",T("Wiederholbar","Repeatable")),
+            coloredStatus("unknown",T("Unklar","Unclear"))},"   ·   "))
         local entries, open, last, active = addon.Inventory()
         local questlog=filter=="questlog"
         bankStatus:SetShown(not questlog)
-        bankStatus:SetText(open and last and "Bank · Live" or last and ("Bank · "..date("%d.%m. %H:%M",last)) or "Bank öffnen zum Einlesen")
-        hint:SetText(questlog and "Questname oder Quest-ID suchen" or "Gegenstand oder Item-ID suchen")
-        note:SetText(questlog and "Wähle Questgeber, Ziele oder Abgabe für den gewünschten Kartenpunkt."
-            or "„Ohne aktive Quest“ beschreibt dein Questlog. Der Gegenstand kann später noch gebraucht werden.")
+        bankStatus:SetText(open and last and "Bank · Live" or last and ("Bank · "..date(T("%d.%m. %H:%M","%Y-%m-%d %H:%M"),last))
+            or T("Bank öffnen zum Einlesen","Open your bank to scan it"))
+        hint:SetText(questlog and T("Questname oder Quest-ID suchen","Search by quest name or ID")
+            or T("Gegenstand oder Item-ID suchen","Search by item name or ID"))
+        note:SetText(questlog and T("Wähle Questgeber, Ziele oder Abgabe für den gewünschten Kartenpunkt.",
+            "Choose Quest Giver, Objectives, or Turn-In to see the location.")
+            or T("„Ohne aktive Quest“ beschreibt dein Questlog. Der Gegenstand kann später noch gebraucht werden.",
+                "“No Active Quest” reflects your quest log. You may still need the item later."))
         local q=(search:GetText() or ""):lower()
         local found, entriesByID={},{}
         for _, entry in ipairs(entries) do
@@ -414,17 +434,18 @@ local function build()
                 r.bg:SetColorTexture(unpack(entry==current and color.selected or color.row))
                 r.icon:SetTexture(entry.icon or 134400)
                 r.title:SetText(entry.name)
-                r.status:SetText(entry.isQuest and "Im Questlog" or status[entry.status][1])
+                r.status:SetText(entry.isQuest and T("Im Questlog","In Quest Log") or addon.GetStatusLabel(entry.status))
                 r.status:SetTextColor(unpack(status[entry.status][2]))
                 r.count:SetText(entry.isQuest and ("Quest #"..entry.id)
-                    or ("%d Tasche · %s Bank"):format(entry.bags,last and tostring(entry.bank) or "?"))
+                    or T("%d Tasche · %s Bank","%d Bags · %s Bank"):format(entry.bags,last and tostring(entry.bank) or "?"))
             end
         end
         for i,b in ipairs(filters) do b.bg:SetColorTexture(unpack(categories[i][1]==filter and color.selected or color.row)) end
         prev:SetEnabled(page>1)
         nextPage:SetEnabled(page<pages)
-        count:SetText(("%d %s · %d / %d"):format(#found,questlog and "Quests" or "Funde",page,pages))
-        empty:SetText(#found==0 and (questlog and "Keine passenden Quests im Questlog." or "Keine passenden Gegenstände gefunden.") or "")
+        count:SetText(("%d %s · %d / %d"):format(#found,questlog and "Quests" or T("Funde","Items"),page,pages))
+        empty:SetText(#found==0 and (questlog and T("Keine passenden Quests im Questlog.","No matching quests in your log.")
+            or T("Keine passenden Gegenstände gefunden.","No matching items found.")) or "")
         details(current,entriesByID,open,last,active)
     end
     f:SetScript("OnShow",function()
@@ -452,7 +473,14 @@ end
 
 SLASH_QUESTFUND1="/questfund"
 SlashCmdList.QUESTFUND=function(message)
-    if (message or ""):lower():match("^%s*stopp?%s*$") then addon.StopTracking() else addon.ToggleWindow() end
+    local command,argument=(message or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
+    if command=="lang" then
+        if argument=="en" then addon.SetLanguage("enUS")
+        elseif argument=="de" then addon.SetLanguage("deDE")
+        elseif argument=="auto" then addon.SetLanguage(nil)
+        else print("Questfund · /questfund lang en|de|auto") end
+    elseif (command=="stop" or command=="stopp") and argument=="" then addon.StopTracking()
+    else addon.ToggleWindow() end
 end
 
 addon.launcherIcon="Interface\\Icons\\INV_Misc_Bag_10"
@@ -463,7 +491,7 @@ if broker then
         OnClick=addon.ToggleWindow,
         OnTooltipShow=function(tip)
             tip:AddLine("Questfund")
-            tip:AddLine("Taschen und Bank auf Questgegenstände prüfen.")
+            tip:AddLine(T("Taschen und Bank auf Questgegenstände prüfen.","Scan bags and bank for quest items."))
         end,
     })
 end

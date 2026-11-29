@@ -22,7 +22,7 @@ Find quest items in your bags and bank, check repeatable turn-in requirements, a
 ## Files
 
 - Use `Questfund.png` for the project logo.
-- Paste `DESCRIPTION-EN.md` into the project description.
+- Paste `DESCRIPTION-EN-DE.md` into the project description.
 - Upload `Questfund-0.3.0.zip` and paste the English changelog into the file's changelog field.
 - The ZIP includes the data-source notes and upstream license notices. Titan Panel is optional.
 

@@ -1,4 +1,5 @@
 local _, addon = ...
+local T = addon.Text
 local container, questLog = C_Container, C_QuestLog
 local bankOpen, bankReadable = false, false
 local slotQuestContext
@@ -31,12 +32,12 @@ end
 if ids.Reagentbank or ids.ReagentBank then bank[#bank+1] = ids.Reagentbank or ids.ReagentBank end
 
 function addon.Place(bag)
-    if bag == 0 then return "Rucksack" end
-    if bag == (ids.Bank or -1) then return "Bankfach" end
-    if bag == ids.ReagentBag then return "Reagenzientasche" end
-    if bag == (ids.Reagentbank or ids.ReagentBank) then return "Reagenzienbank" end
-    if bag <= (NUM_BAG_SLOTS or 4) then return "Tasche "..bag end
-    return "Banktasche "..(bag-(ids.BankBag_1 or ((ids.ReagentBag or 4)+1))+1)
+    if bag == 0 then return T("Rucksack","Backpack") end
+    if bag == (ids.Bank or -1) then return T("Bankfach","Bank") end
+    if bag == ids.ReagentBag then return T("Reagenzientasche","Reagent bag") end
+    if bag == (ids.Reagentbank or ids.ReagentBank) then return T("Reagenzienbank","Reagent bank") end
+    if bag <= (NUM_BAG_SLOTS or 4) then return T("Tasche %d","Bag %d"):format(bag) end
+    return T("Banktasche %d","Bank bag %d"):format(bag-(ids.BankBag_1 or ((ids.ReagentBag or 4)+1))+1)
 end
 
 local function readSlot(bag, slot, ignoreActive)
@@ -305,7 +306,7 @@ function addon.Inventory()
     local result = {}
     for _, row in pairs(rows) do
         if classify(row,context) then
-            row.name = row.name or read(C_Item and C_Item.GetItemNameByID,row.id) or ("Gegenstand #"..row.id)
+            row.name = row.name or read(C_Item and C_Item.GetItemNameByID,row.id) or T("Gegenstand #%d","Item #%d"):format(row.id)
             result[#result+1] = row
         end
     end

@@ -205,7 +205,9 @@ function UnitRace() return "Volk","Race",raceID or 8 end
 function UnitClass() return "Schamane","SHAMAN",7 end
 function UnitFactionGroup() return faction or "Horde" end
 function UnitLevel() return 25 end
-function GetLocale() return "deDE" end
+function GetLocale() return gameLocale or "deDE" end
+function InCombatLockdown() return inCombat == true end
+function ReloadUI() reloadCount = (reloadCount or 0)+1 end
 function item(id,name,count,flag,questID,isActive)
     return {itemID=id,itemName=name,stackCount=count,iconFileID=134400,
         quest={isQuestItem=flag,questID=questID,isActive=isActive}}
@@ -813,4 +815,36 @@ BankFrame:Hide()
 fire("BANKFRAME_CLOSED")
 assert(border(bankButton)==0)
 """)
-print("PASS: inventory, appearance settings, quest-item borders and tooltips, faction filtering, quest log, world map, minimap navigation and launcher.")
+
+lua.execute(r"""
+assert(addon.GetLanguage()=="deDE" and not QuestfundDB.language)
+inCombat=true
+click("English · Reload",QuestfundFenster,true)
+assert(not reloadCount and not QuestfundDB.language and UIErrorsFrame.message=="Sprache nach dem Kampf wechseln.")
+inCombat=false
+click("English · Reload",QuestfundFenster,true)
+assert(reloadCount==1 and QuestfundDB.language=="enUS" and addon.GetLanguage()=="enUS")
+assert(addon.Place(0)=="Backpack" and addon.GetStatusLabel("active")=="Active quest")
+QuestfundFenster:Hide()
+""")
+
+# Recreate the window as on reload, with a German game client and a saved English preference.
+load((root / "Fenster.lua").read_text(encoding="utf-8"), "Fenster.lua")
+lua.execute(r"""
+addon.ToggleWindow()
+assert(find("Button","Items",QuestfundFenster,true) and find("Button","No Active Quest"))
+assert(find("Button","Deutsch · Neu laden",QuestfundFenster,true))
+click("Borders",QuestfundFenster,true)
+assert(find("FontString","Preview") and find("FontString","Glow Intensity") and find("Button","Choose Color"))
+QuestfundMinimapButton:GetScript("OnEnter")(QuestfundMinimapButton)
+assert(table.concat(GameTooltip.lines," "):find("Left-click",1,true))
+QuestfundDB.slotTooltips=true
+assert(hoverTooltip(GameTooltip,"GetBagItem",{0,1}):find("Repeatable turn-in",1,true))
+SlashCmdList.QUESTFUND("lang de")
+assert(reloadCount==2 and QuestfundDB.language=="deDE")
+SlashCmdList.QUESTFUND("lang auto")
+assert(reloadCount==2 and not QuestfundDB.language and addon.GetLanguage()=="deDE")
+gameLocale="frFR"
+assert(addon.GetLanguage()=="enUS")
+""")
+print("PASS: inventory, English/German language switching, appearance settings, borders and tooltips, quest log and navigation.")

@@ -1,4 +1,5 @@
 local _, addon = ...
+local T=addon.Text
 local preview
 local maxWidth, maxHeight = 285, 190
 
@@ -64,7 +65,7 @@ function addon.ToggleTurnInPreview(destination, anchor)
     if not art or #art==0 or layer.layerWidth<=0 or layer.layerHeight<=0 or layer.tileWidth<=0 or layer.tileHeight<=0 then
         preview.canvas:Hide()
         preview:SetHeight(64)
-        preview.caption:SetText("Kartenvorschau nicht verfügbar · "..destination.coords)
+        preview.caption:SetText(T("Kartenvorschau nicht verfügbar · ","Map preview unavailable · ")..destination.coords)
         preview:Show()
         return
     end

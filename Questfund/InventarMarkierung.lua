@@ -1,13 +1,19 @@
 local _, addon = ...
+local T = addon.Text
 
 local styles = {
-    active = {"Aktive Quest", {0.38, 0.91, 0.68, 1}},
-    inactive = {"Ohne aktive Quest", {0.99, 0.67, 0.34, 1}},
-    starter = {"Queststart", {0.99, 0.67, 0.34, 1}},
-    repeatable = {"Wiederholbare Abgabe", {0.48, 0.74, 1, 1}},
-    unknown = {"Questbezug unklar", {0.70, 0.77, 0.79, 1}},
+    active = {"Aktive Quest", {0.38, 0.91, 0.68, 1}, "Active quest"},
+    inactive = {"Ohne aktive Quest", {0.99, 0.67, 0.34, 1}, "No active quest"},
+    starter = {"Queststart", {0.99, 0.67, 0.34, 1}, "Quest starter"},
+    repeatable = {"Wiederholbare Abgabe", {0.48, 0.74, 1, 1}, "Repeatable turn-in"},
+    unknown = {"Questbezug unklar", {0.70, 0.77, 0.79, 1}, "Unknown quest association"},
 }
 addon.slotStyles = styles
+
+function addon.GetStatusLabel(status)
+    local style = styles[status]
+    if style then return T(style[1],style[3]) end
+end
 
 local borders, watched = {}, {}
 local pending
@@ -220,10 +226,9 @@ local function addQuestInfo(tooltip)
     local row = addon.GetSlotQuestInfo(info.getterArgs[1],info.getterArgs[2])
     if not row then return end
 
-    local style = styles[row.status]
     local r,g,b = addon.GetBorderColor(row.status)
     tooltip:AddLine(" ")
-    tooltip:AddLine("Questfund · "..style[1],r,g,b,true)
+    tooltip:AddLine("Questfund · "..addon.GetStatusLabel(row.status),r,g,b,true)
     local quests, repeatable = {}, {}
     for _, id in ipairs(row.repeats) do repeatable[id] = true end
     for id in pairs(row.quests) do quests[#quests+1] = id end
@@ -236,21 +241,21 @@ local function addQuestInfo(tooltip)
         return first == second and a < b or first < second
     end)
     if #quests == 0 then
-        tooltip:AddLine("Keine verlässliche Questzuordnung verfügbar.",0.70,0.77,0.79,true)
+        tooltip:AddLine(T("Keine verlässliche Questzuordnung verfügbar.","No confirmed quest association."),0.70,0.77,0.79,true)
         return
     end
     local firstTurnIn
     for i=1,math.min(3,#quests) do
         local id = quests[i]
         local text = addon.GetQuestItemTitle(id)
-        if row.activeQuests[id] then text = "Aktiv · "..text end
+        if row.activeQuests[id] then text = T("Aktiv · %s","Active · %s"):format(text) end
         tooltip:AddLine(text,1,1,1,true)
         if repeatable[id] and not firstTurnIn then firstTurnIn = id end
     end
-    if #quests > 3 then tooltip:AddLine(("Weitere Quests · %d"):format(#quests-3),0.70,0.77,0.79) end
+    if #quests > 3 then tooltip:AddLine(T("Weitere Quests · %d","More quests · %d"):format(#quests-3),0.70,0.77,0.79) end
     if not firstTurnIn then return end
     local amount = addon.TurnInAmount(row,firstTurnIn)
-    if amount then tooltip:AddLine(("%d Stück pro Abgabe"):format(amount),1,1,1,true) end
+    if amount then tooltip:AddLine(T("%d Stück pro Abgabe","%d per turn-in"):format(amount),1,1,1,true) end
     local target = addon.TurnInTargets(firstTurnIn)[1]
     if target then
         local place = {target=target,stage=3,point=target[4][1]}

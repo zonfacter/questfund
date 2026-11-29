@@ -1,7 +1,9 @@
 local _, addon = ...
+local T=addon.Text
 local destination, projection, zoneWidth, zoneHeight
 local tracker, minimapPin
-local headings={"Nord","Nordost","Ost","Südost","Süd","Südwest","West","Nordwest"}
+local headings={{"Nord","North"},{"Nordost","Northeast"},{"Ost","East"},{"Südost","Southeast"},
+    {"Süd","South"},{"Südwest","Southwest"},{"West","West"},{"Nordwest","Northwest"}}
 
 local function number(value)
     return not (issecretvalue and issecretvalue(value)) and type(value)=="number" and math.abs(value)<math.huge
@@ -99,15 +101,16 @@ local function update()
     local east,north,remote=offset(mapID,x,y,position)
     if not east then
         if minimapPin then minimapPin:Hide() end
-        tracker.info:SetText(remote and "Anderer Kartenbereich · "..destination.zone or "Entfernung gerade unbekannt")
+        tracker.info:SetText(remote and T("Anderer Kartenbereich · ","Different map area · ")..destination.zone
+            or T("Entfernung gerade unbekannt","Distance currently unavailable"))
         return
     end
     local distance=math.sqrt(east*east+north*north)
     local angle=math.atan2(east,north)
-    local direction=headings[math.floor((angle/(math.pi/4))+0.5)%8+1]
+    local direction=T(unpack(headings[math.floor((angle/(math.pi/4))+0.5)%8+1]))
     local edge=placeMinimapPin(east,north)
-    local travel=distance<1 and "Am Zielpunkt" or ("%s · %d yd"):format(direction,math.floor(distance+0.5))
-    tracker.info:SetText(travel..(edge and " · Kartenrand" or ""))
+    local travel=distance<1 and T("Am Zielpunkt","At destination") or ("%s · %d yd"):format(direction,math.floor(distance+0.5))
+    tracker.info:SetText(travel..(edge and T(" · Kartenrand"," · Map edge") or ""))
 end
 
 local function togglePreview()
@@ -150,7 +153,7 @@ local function build()
     close:SetNormalFontObject(GameFontHighlight)
     close:SetFontString(close:CreateFontString(nil,"OVERLAY","GameFontHighlight"))
     close:GetFontString():SetAllPoints()
-    close:SetText("Stopp")
+    close:SetText(T("Stopp","Stop"))
     local closeBackground=close:CreateTexture(nil,"BACKGROUND")
     closeBackground:SetAllPoints()
     closeBackground:SetColorTexture(0.31,0.22,0.14,0.98)
@@ -171,7 +174,7 @@ local function build()
     end
     for _, button in ipairs({body,minimapPin}) do
         button:SetScript("OnEnter",function(self)
-            if destination then addon.ShowTurnInTooltip(self,destination,"Klick · Kartenvorschau") end
+            if destination then addon.ShowTurnInTooltip(self,destination,T("Klick · Kartenvorschau","Click · Map preview")) end
         end)
         button:SetScript("OnLeave",addon.HideTurnInTooltip)
         button:SetScript("OnHide",addon.HideTurnInTooltip)

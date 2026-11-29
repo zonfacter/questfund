@@ -1,10 +1,14 @@
-# Questfund 0.7.0
+# Questfund 0.8.0
 
 Questfund durchsucht den Rucksack, die ausgerüsteten Taschen und die persönliche Bank in **World of Warcraft: Forever**. Dazu kommen Reagenzientasche und Reagenzienbank, soweit der Client sie anbietet. Öffne das Fenster mit `/questfund`. Mit Titan Panel findest du **Questfund** unter **Interface**.
 
 Das Taschen-Symbol am Minimap-Rand öffnet oder schließt Questfund per Linksklick. Halte die linke Maustaste und ziehe das Symbol am Rand entlang. Questfund speichert die Position pro Charakter.
 
 Das Questfund-Symbol und der Zielpin bleiben auch bei aktivem Minimap-Knopf-Sammler von OneForAll an der Minimap.
+
+## Sprache wechseln
+
+Klicke im Fensterkopf auf **English · Reload** oder **Deutsch · Neu laden**. Questfund speichert die Sprache pro Charakter und lädt die Oberfläche neu. Im Chat kannst du auch `/questfund lang en`, `/questfund lang de` oder `/questfund lang auto` verwenden. **Auto** wählt Deutsch für einen deutschen Client und Englisch für die übrigen Clients. Quest-, Gegenstands- und Gebietsnamen aus der WoW-API erscheinen in der Spielsprache.
 
 Öffne die Bank einmal im Spiel, damit Questfund ihre Fächer und Taschen einliest. Bei geschlossener Bank zeigt das Fenster den zuletzt erfassten Stand samt Datum und Uhrzeit. Die Taschen werden aus dem laufenden Client eingelesen.
 

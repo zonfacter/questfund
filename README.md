@@ -4,7 +4,7 @@
 
 Find quest items in your bags and bank, see what repeatable turn-ins still need, and track the right NPC on the map.
 
-Questfund targets **World of Warcraft: Forever 1.60.1**. The in-game interface is in German. [Download the release ZIP](https://github.com/zonfacter/questfund/releases/latest) and extract the `Questfund` folder into `Interface/AddOns`.
+Questfund targets **World of Warcraft: Forever 1.60.1**. From version 0.8.0, use the language button in the window header or `/questfund lang en|de|auto` to switch the interface between English and German. Your choice is saved per character. Names supplied by WoW appear in the game client's language. [Download the release ZIP](https://github.com/zonfacter/questfund/releases/latest) and extract the `Questfund` folder into `Interface/AddOns`.
 
 Questfund highlights quest items directly in the default bag and personal bank slots. Mint indicates active quests, orange indicates items without an active quest or quest starters, blue indicates repeatable turn-ins, and gray indicates an unclear association. Hover to see the status, known quest names, and available turn-in details. The **Farbränder** and **Tooltips** buttons in `/questfund` control the two features independently.
 

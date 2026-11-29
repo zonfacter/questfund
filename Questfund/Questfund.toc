@@ -1,11 +1,14 @@
 ## Interface: 16001
 ## Title: Questfund
 ## Notes: Questgegenstände, Farbränder und Tooltips in Taschen und Bank.
-## Version: 0.7.0
+## Notes-enUS: Quest items, colored borders, and tooltips in bags and bank.
+## Notes-enGB: Quest items, coloured borders, and tooltips in bags and bank.
+## Version: 0.8.0
 ## X-License: GPL-3.0-only
 ## OptionalDeps: Titan
 ## SavedVariablesPerCharacter: QuestfundDB
 
+Sprache.lua
 QuestIndex.lua
 AbgabeIndex.lua
 QuestorteIndex.lua

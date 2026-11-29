@@ -1,5 +1,10 @@
 # Changelog
 
+## Questfund 0.8.0
+
+- Added English localization for the Questfund window, border settings, tooltips, and map and minimap navigation.
+- Switch the interface language per character from the window header or use `/questfund lang en|de|auto`. The automatic option follows the game client when it is set to German and uses English otherwise.
+
 ## Questfund 0.7.0
 
 - Added a **Farbränder** tab with a live preview, a separate color picker for each of the five item statuses, a glow slider, and optional pulsing.

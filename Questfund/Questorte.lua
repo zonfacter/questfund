@@ -1,7 +1,7 @@
 local _, addon = ...
-local stageNames={"Questgeber","Questziel","Abgabe"}
-local german=GetLocale()=="deDE"
-local kindNames={"NPC","Objekt","Gegenstand","Erkundungsziel"}
+local T=addon.Text
+local stageNames={{"Questgeber","Quest giver"},{"Questziel","Quest objective"},{"Abgabe","Turn-in"}}
+local kindNames={{"NPC","NPC"},{"Objekt","Object"},{"Gegenstand","Item"},{"Erkundungsziel","Exploration objective"}}
 addon.questStageColors={{0.48,0.74,1},{0.98,0.76,0.46},{0.54,0.89,0.74}}
 
 local function entityName(target)
@@ -10,14 +10,17 @@ local function entityName(target)
         local name=C_Item.GetItemNameByID(id)
         if type(name)=="string" and not (issecretvalue and issecretvalue(name)) and name~="" then return name end
     end
+    local german=addon.GetLanguage()=="deDE"
     local name=german and target[5] or target[3]
-    if name~="" then return name end
-    return kind==4 and kindNames[4] or kindNames[kind].." #"..id
+    if not name or name=="" then name=german and target[3] or target[5] end
+    if name and name~="" then return name end
+    local kindName=T(unpack(kindNames[kind]))
+    return kind==4 and kindName or kindName.." #"..id
 end
 
 function addon.DestinationLabel(place)
     local target=place.target
-    local label=stageNames[place.stage] or kindNames[target[1]]
+    local label=T(unpack(stageNames[place.stage] or kindNames[target[1]]))
     local name=entityName(target)
     if place.sourceItem then name=entityName(addon.questEntities[3][place.sourceItem]).." · "..name end
     return label.." · "..name
@@ -26,9 +29,10 @@ end
 function addon.Destination(place,id,title)
     local point=place.point
     local info=C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(point[1])
-    local coords=("%.1f / %.1f"):format(point[2],point[3]):gsub("%.",",")
+    local coords=("%.1f / %.1f"):format(point[2],point[3])
+    if addon.GetLanguage()=="deDE" then coords=coords:gsub("%.",",") end
     return {point=point,target=place.target,stage=place.stage,sourceItem=place.sourceItem,
-        questID=id,quest=title,finisher=addon.DestinationLabel(place),coords=coords,zone=info and info.name or "Karte #"..point[1]}
+        questID=id,quest=title,finisher=addon.DestinationLabel(place),coords=coords,zone=info and info.name or T("Karte #","Map #")..point[1]}
 end
 
 function addon.QuestStagePlaces(questID, stage)
@@ -56,7 +60,7 @@ function addon.QuestStagePlaces(questID, stage)
     end
     if stage==2 and #nearby==0 and #other==0 then
         local point=addon.LiveQuestWaypoint(questID)
-        if point then nearby[1]={target={4,questID,"Quest-Wegpunkt aus dem Questlog",{},nil,3},point=point,stage=stage} end
+        if point then nearby[1]={target={4,questID,"Quest log waypoint",{},"Quest-Wegpunkt aus dem Questlog",3},point=point,stage=stage} end
     end
     for _,place in ipairs(other) do nearby[#nearby+1]=place end
     for _,place in ipairs(unmapped) do nearby[#nearby+1]=place end

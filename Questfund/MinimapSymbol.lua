@@ -1,4 +1,5 @@
 local _, addon = ...
+local T=addon.Text
 local defaultAngle = math.rad(225)
 local layer
 
@@ -89,8 +90,8 @@ local function createLauncher()
         if dragging then return end
         GameTooltip:SetOwner(self,"ANCHOR_LEFT")
         GameTooltip:AddLine("Questfund")
-        GameTooltip:AddLine("Linksklick · Fenster öffnen oder schließen",1,1,1)
-        GameTooltip:AddLine("Ziehen · Symbol am Minimap-Rand verschieben",1,1,1)
+        GameTooltip:AddLine(T("Linksklick · Fenster öffnen oder schließen","Left-click · Open or close Questfund"),1,1,1)
+        GameTooltip:AddLine(T("Ziehen · Symbol am Minimap-Rand verschieben","Drag · Move the icon along the minimap edge"),1,1,1)
         GameTooltip:Show()
     end)
     local function hideTooltip(self)
