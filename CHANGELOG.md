@@ -1,5 +1,10 @@
 # Changelog
 
+## Questfund 0.8.1
+
+- Moved bag and bank highlights onto addon-owned overlays and removed hooks from the default bag and bank frames after a report of a blocked item-use action.
+- Added a companion tooltip with a status icon, active quests first, and known turn-in requirements, bag counts, missing quantities, and coordinates. It follows live item tooltips that supply a bag slot, including compatible bag replacements.
+
 ## Questfund 0.8.0
 
 - Added English localization for the Questfund window, border settings, tooltips, and map and minimap navigation.

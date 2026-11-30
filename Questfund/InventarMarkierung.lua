@@ -15,8 +15,9 @@ function addon.GetStatusLabel(status)
     if style then return T(style[1],style[3]) end
 end
 
-local borders, watched = {}, {}
-local pending
+local borders, slots = {}, {}
+local overlay, companion, displayed
+local pending, revision = false, 0
 local defaultGlow = 35
 local function enabled(key)
     return type(QuestfundDB) ~= "table" or QuestfundDB[key] ~= false
@@ -158,38 +159,179 @@ function addon.UpdateQuestBorder(border,status)
     syncAnimation(border)
 end
 
-local function drawSlot(button, bag, slot)
-    local row = enabled("slotBorders") and addon.GetSlotQuestInfo(bag,slot)
-    local status = row and row.status
-    local border = borders[button]
-    if status and not border then
-        border = addon.CreateQuestBorder(button)
-        borders[button] = border
-    end
-    if border then addon.UpdateQuestBorder(border,status) end
+local function readable(value)
+    return not (issecretvalue and issecretvalue(value))
 end
 
-local function updateBags(frame)
-    if not (frame and frame:IsVisible() and frame.EnumerateValidItems) then return end
-    for _, button in frame:EnumerateValidItems() do
-        if button:IsVisible() then drawSlot(button,button:GetBagID(),button:GetID()) end
-    end
+local function finite(value)
+    return readable(value) and type(value) == "number" and math.abs(value) < math.huge
 end
 
-local function bankPanel()
-    return BankFrame and BankFrame.BankPanel
+local function accessibleTable(value)
+    return readable(value) and type(value) == "table" and (not canaccesstable or canaccesstable(value))
 end
 
-local function updateSlots()
-    if ContainerFrameUtil_EnumerateContainerFrames then
-        for _, frame in ContainerFrameUtil_EnumerateContainerFrames() do updateBags(frame) end
+local function visible(frame)
+    return readable(frame) and frame and (not frame.IsForbidden or not frame:IsForbidden()) and frame:IsVisible()
+end
+
+local function screenRect(region, frame)
+    if not (region and region.GetRect) or (region.IsForbidden and region:IsForbidden()) then return end
+    local x,y,w,h = region:GetRect()
+    local scale = frame:GetEffectiveScale()
+    local parentScale = UIParent:GetEffectiveScale()
+    if not (finite(x) and finite(y) and finite(w) and finite(h) and w>0 and h>0
+        and finite(scale) and finite(parentScale) and scale>0 and parentScale>0) then return end
+    local ratio = scale/parentScale
+    return x*ratio,y*ratio,w*ratio,h*ratio
+end
+
+local function getSlot(bag,slot)
+    if not (finite(bag) and finite(slot) and slot>0) then return end
+    local bagSlots = slots[bag]
+    if not bagSlots then
+        bagSlots = {}
+        slots[bag] = bagSlots
     end
-    local panel = bankPanel()
-    if panel and panel:IsVisible() and panel.EnumerateValidItems then
-        for button in panel:EnumerateValidItems() do
-            if button:IsVisible() then drawSlot(button,button:GetBankTabID(),button:GetContainerSlotID()) end
+    if bagSlots[slot] == nil then
+        bagSlots[slot] = addon.GetSlotQuestInfo(bag,slot) or false
+    end
+    return bagSlots[slot]
+end
+
+local function borderAt(index)
+    if borders[index] then return borders[index] end
+    if not overlay then
+        overlay = CreateFrame("Frame","QuestfundSlotOverlay",UIParent)
+        overlay:SetAllPoints(UIParent)
+        overlay:EnableMouse(false)
+    end
+    local frame = CreateFrame("Frame",nil,overlay)
+    frame:EnableMouse(false)
+    local entry = {frame=frame,border=addon.CreateQuestBorder(frame)}
+    borders[index] = entry
+    return entry
+end
+
+local function drawSlot(index,button,bag,slot)
+    local row = getSlot(bag,slot)
+    if not row then return index end
+    local alpha = button:GetEffectiveAlpha()
+    if not finite(alpha) or alpha<=0 then return index end
+    local icon = button.icon or button.Icon or button
+    local x,y,w,h = screenRect(icon,button)
+    if not x then return index end
+
+    -- Only position Questfund-owned frames. Blizzard item buttons are read-only sources.
+    local entry = borderAt(index+1)
+    local frame = entry.frame
+    local strata,level = button:GetFrameStrata(),button:GetFrameLevel()
+    if entry.strata~=strata or entry.level~=level then
+        frame:SetFrameStrata(strata)
+        frame:SetFrameLevel(level+1)
+        entry.border.layer:SetFrameLevel(level+2)
+        entry.strata,entry.level = strata,level
+    end
+    if entry.x~=x or entry.y~=y then
+        frame:ClearAllPoints()
+        frame:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",x,y)
+        entry.x,entry.y = x,y
+    end
+    if entry.w~=w or entry.h~=h then
+        frame:SetSize(w,h)
+        entry.w,entry.h = w,h
+    end
+    if entry.alpha~=alpha then
+        frame:SetAlpha(alpha)
+        entry.alpha = alpha
+    end
+    frame:Show()
+    if entry.status~=row.status or entry.revision~=revision then
+        addon.UpdateQuestBorder(entry.border,row.status)
+        entry.status,entry.revision = row.status,revision
+    end
+    return index+1
+end
+
+local function updateBorders()
+    local count = 0
+    if enabled("slotBorders") then
+        if ContainerFrameUtil_EnumerateContainerFrames then
+            for _, frame in ContainerFrameUtil_EnumerateContainerFrames() do
+                if visible(frame) and frame.EnumerateValidItems then
+                    for _, button in frame:EnumerateValidItems() do
+                        if visible(button) then count=drawSlot(count,button,button:GetBagID(),button:GetID()) end
+                    end
+                end
+            end
+        end
+        local panel = BankFrame and BankFrame.BankPanel
+        if visible(panel) and panel.EnumerateValidItems then
+            for button in panel:EnumerateValidItems() do
+                if visible(button) then count=drawSlot(count,button,button:GetBankTabID(),button:GetContainerSlotID()) end
+            end
         end
     end
+    for i=count+1,#borders do
+        local entry = borders[i]
+        if entry.status then
+            entry.status = nil
+            addon.UpdateQuestBorder(entry.border,nil)
+            entry.frame:Hide()
+        end
+    end
+end
+
+local function hoveredSlot()
+    if not enabled("slotTooltips") or not visible(GameTooltip) or not GameTooltip.GetPrimaryTooltipInfo then return end
+    local info = GameTooltip:GetPrimaryTooltipInfo()
+    if not accessibleTable(info) or not readable(info.getterName) or info.getterName~="GetBagItem"
+        or not readable(info.append) or info.append or not accessibleTable(info.getterArgs) then return end
+    local bag,slot = info.getterArgs[1],info.getterArgs[2]
+    local row = getSlot(bag,slot)
+    if not row then return end
+    local data = info.tooltipData
+    if accessibleTable(data) and finite(data.id) and data.id>0 and data.id~=row.id then return end
+    return row
+end
+
+local function updateTooltip()
+    local row = hoveredSlot()
+    local x,y,w,h
+    if row then x,y,w,h = screenRect(GameTooltip,GameTooltip) end
+    if not x then
+        if companion then companion:Hide() end
+        displayed = nil
+        return
+    end
+    if not companion then
+        companion = CreateFrame("GameTooltip","QuestfundSlotTooltip",UIParent,"GameTooltipTemplate")
+        companion:SetFrameStrata("TOOLTIP")
+        companion:SetClampedToScreen(true)
+        companion:EnableMouse(false)
+    end
+    if displayed~=row then
+        companion:SetOwner(UIParent,"ANCHOR_NONE")
+        companion:ClearLines()
+        addon.AppendQuestTooltip(companion,row)
+        companion:Show()
+        displayed = row
+    end
+    companion:ClearAllPoints()
+    if x>=companion:GetWidth()+7 then
+        companion:SetPoint("TOPRIGHT",UIParent,"BOTTOMLEFT",x-7,y+h)
+    elseif x+w+companion:GetWidth()+7<=UIParent:GetWidth() then
+        companion:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",x+w+7,y+h)
+    elseif y>=companion:GetHeight()+7 then
+        companion:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",x,y-7)
+    else
+        companion:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",x,y+h+7)
+    end
+end
+
+local function update()
+    updateBorders()
+    updateTooltip()
 end
 
 function addon.RefreshQuestSlots()
@@ -197,84 +339,22 @@ function addon.RefreshQuestSlots()
     pending = true
     C_Timer.After(0,function()
         pending = false
-        updateSlots()
+        slots = {}
+        revision = revision+1
+        update()
     end)
-end
-
-local function watch(frame, ...)
-    if not frame or watched[frame] then return end
-    watched[frame] = true
-    frame:HookScript("OnShow", addon.RefreshQuestSlots)
-    for i=1,select("#",...) do
-        local method = select(i,...)
-        if type(frame[method]) == "function" then hooksecurefunc(frame,method,addon.RefreshQuestSlots) end
-    end
-end
-
-local function installHooks()
-    watch(ContainerFrameCombinedBags,"UpdateItems")
-    if ContainerFrameUtil_EnumerateContainerFrames then
-        for _, frame in ContainerFrameUtil_EnumerateContainerFrames() do watch(frame,"UpdateItems") end
-    end
-    watch(bankPanel(),"GenerateItemSlotsForSelectedTab","RefreshAllItemsForSelectedTab")
-end
-
-local function addQuestInfo(tooltip)
-    if tooltip ~= GameTooltip or not enabled("slotTooltips") or not tooltip.GetProcessingTooltipInfo then return end
-    local info = tooltip:GetProcessingTooltipInfo()
-    if not (info and info.getterName == "GetBagItem" and info.getterArgs) or info.append then return end
-    local row = addon.GetSlotQuestInfo(info.getterArgs[1],info.getterArgs[2])
-    if not row then return end
-
-    local r,g,b = addon.GetBorderColor(row.status)
-    tooltip:AddLine(" ")
-    tooltip:AddLine("Questfund · "..addon.GetStatusLabel(row.status),r,g,b,true)
-    local quests, repeatable = {}, {}
-    for _, id in ipairs(row.repeats) do repeatable[id] = true end
-    for id in pairs(row.quests) do quests[#quests+1] = id end
-    local function priority(id)
-        if row.activeQuests[id] then return 1 end
-        return repeatable[id] and 2 or 3
-    end
-    table.sort(quests,function(a,b)
-        local first,second = priority(a),priority(b)
-        return first == second and a < b or first < second
-    end)
-    if #quests == 0 then
-        tooltip:AddLine(T("Keine verlässliche Questzuordnung verfügbar.","No confirmed quest association."),0.70,0.77,0.79,true)
-        return
-    end
-    local firstTurnIn
-    for i=1,math.min(3,#quests) do
-        local id = quests[i]
-        local text = addon.GetQuestItemTitle(id)
-        if row.activeQuests[id] then text = T("Aktiv · %s","Active · %s"):format(text) end
-        tooltip:AddLine(text,1,1,1,true)
-        if repeatable[id] and not firstTurnIn then firstTurnIn = id end
-    end
-    if #quests > 3 then tooltip:AddLine(T("Weitere Quests · %d","More quests · %d"):format(#quests-3),0.70,0.77,0.79) end
-    if not firstTurnIn then return end
-    local amount = addon.TurnInAmount(row,firstTurnIn)
-    if amount then tooltip:AddLine(T("%d Stück pro Abgabe","%d per turn-in"):format(amount),1,1,1,true) end
-    local target = addon.TurnInTargets(firstTurnIn)[1]
-    if target then
-        local place = {target=target,stage=3,point=target[4][1]}
-        local destination = place.point and addon.Destination(place,firstTurnIn)
-        local where = destination and (" · "..destination.zone) or ""
-        tooltip:AddLine(addon.DestinationLabel(place)..where,1,1,1,true)
-    end
-end
-
-local itemTooltip = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
-if itemTooltip and TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
-    TooltipDataProcessor.AddTooltipPostCall(itemTooltip,addQuestInfo)
 end
 
 local events = CreateFrame("Frame")
-for _, event in ipairs({"ADDON_LOADED","PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED",
-    "BANKFRAME_OPENED","BANKFRAME_CLOSED","QUEST_LOG_UPDATE"}) do events:RegisterEvent(event) end
-events:SetScript("OnEvent",function(_,event,arg)
-    if event == "ADDON_LOADED" and arg ~= "Questfund" and arg ~= "Blizzard_UIPanels_Game" then return end
-    installHooks()
-    addon.RefreshQuestSlots()
+for _, event in ipairs({"PLAYER_ENTERING_WORLD","BAG_UPDATE","BAG_UPDATE_DELAYED",
+    "BANKFRAME_OPENED","BANKFRAME_CLOSED","QUEST_LOG_UPDATE","QUEST_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED"}) do
+    events:RegisterEvent(event)
+end
+events:SetScript("OnEvent",addon.RefreshQuestSlots)
+local elapsed = 0
+events:SetScript("OnUpdate",function(_,delta)
+    elapsed = elapsed+delta
+    if elapsed < 0.12 then return end
+    elapsed = 0
+    update()
 end)

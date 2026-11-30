@@ -23,6 +23,7 @@ for key in ([[
 ]]):gmatch("%S+") do methods[key]=noop end
 function CreateFrame(kind,name,parent)
     local frame=setmetatable({kind=kind,name=name,parent=parent,shown=true,enabled=true,events={},scripts={}}, {__index=methods})
+    if kind=="GameTooltip" then frame.width,frame.height,frame.lines=260,100,{} end
     frames[#frames+1]=frame
     if name then _G[name]=frame end
     return frame
@@ -49,7 +50,18 @@ end
 function methods:GetValue() return self.value end
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
-function methods:GetFrameLevel() return 2 end
+function methods:GetParent() return self.parent end
+function methods:SetParent(parent) self.parent=parent end
+function methods:SetFrameLevel(level) self.frameLevel=level end
+function methods:GetFrameLevel() return self.frameLevel or 2 end
+function methods:SetFrameStrata(strata) self.strata=strata end
+function methods:GetFrameStrata() return self.strata or "MEDIUM" end
+function methods:SetScale(scale) self.scale=scale end
+function methods:GetScale() return self.scale or 1 end
+function methods:GetEffectiveScale() return self:GetScale()*(self.parent and self.parent:GetEffectiveScale() or 1) end
+function methods:GetEffectiveAlpha() return self:GetAlpha()*(self.parent and self.parent:GetEffectiveAlpha() or 1) end
+function methods:IsForbidden() return self.forbidden or false end
+function methods:IsProtected() return self.protected or false end
 function methods:GetChildren()
     local children={}
     for _, frame in ipairs(frames) do
@@ -60,6 +72,30 @@ function methods:GetChildren()
     return unpack(children)
 end
 function methods:SetPoint(...) self.anchor={...} end
+function methods:ClearAllPoints() self.anchor=nil end
+function methods:SetAllPoints(target) self.allPoints=target or self.parent end
+local function anchorOffset(point,w,h)
+    local x=point:find("LEFT") and 0 or point:find("RIGHT") and w or w/2
+    local y=point:find("BOTTOM") and 0 or point:find("TOP") and h or h/2
+    return x,y
+end
+function methods:GetRect()
+    if self.rect then return unpack(self.rect) end
+    if self.allPoints then return self.allPoints:GetRect() end
+    if not self.anchor or not self.width or not self.height then return end
+    local point,target,relative,x,y=unpack(self.anchor)
+    if type(target)~="table" then return end
+    local left,bottom,width,height=target:GetRect()
+    if not left then return end
+    local rx,ry=anchorOffset(relative,width,height)
+    local ownX,ownY=anchorOffset(point,self.width,self.height)
+    return left+rx+(x or 0)-ownX,bottom+ry+(y or 0)-ownY,self.width,self.height
+end
+function methods:GetLeft() local x=self:GetRect(); return x end
+function methods:GetBottom() local _,y=self:GetRect(); return y end
+function methods:GetRight() local x,_,w=self:GetRect(); return x and x+w end
+function methods:GetTop() local _,y,_,h=self:GetRect(); return y and y+h end
+function methods:GetCenter() local x,y,w,h=self:GetRect(); if x then return x+w/2,y+h/2 end end
 function methods:SetTexture(asset) self.asset=asset end
 function methods:SetTexCoord(...) self.crop={...} end
 function methods:GetName() return self.name end
@@ -82,7 +118,9 @@ function methods:IsPlaying() return self.playing or false end
 function methods:Play() self.playing=true end
 function methods:Stop() self.playing=false end
 function methods:GetFontString() return self end
-function methods:SetText(text) self.text=text end
+function methods:SetText(text)
+    if self.kind=="GameTooltip" then self.title=text else self.text=text end
+end
 function methods:GetText() return self.text or "" end
 function methods:SetScript(name,fn) self.scripts[name]=fn end
 function methods:GetScript(name) return self.scripts[name] end
@@ -137,10 +175,22 @@ function hooksecurefunc(object,name,hook)
     end
 end
 
+local slotRects=0
+local testSlots={}
+local usedItems={}
+local function clickNativeSlot(button,mouseButton)
+    usedItems[#usedItems+1]={button.bagID,button.slotID,mouseButton}
+end
 function makeSlot(container,bag,slot,bank)
+    slotRects=slotRects+1
     local button=CreateFrame("Button",nil,container)
     button.icon=button:CreateTexture(nil,"ARTWORK")
+    button.icon.rect={40+slotRects*54,240,32,32}
+    button.rect={button.icon.rect[1]-2,238,36,36}
+    button.protected=true
     button.bagID,button.slotID=bag,slot
+    button:SetScript("OnClick",clickNativeSlot)
+    testSlots[#testSlots+1]=button
     if bank then
         function button:GetBankTabID() return self.bagID end
         function button:GetContainerSlotID() return self.slotID end
@@ -157,9 +207,23 @@ local function isChild(frame,ancestor)
     return parent==ancestor
 end
 
-local function isBorderEdge(texture,button)
-    return texture.kind=="Texture" and isChild(texture,button) and texture.layer=="OVERLAY"
-        and texture.rgba and texture.blendMode~="ADD" and texture:IsVisible()
+local function layoutForSlot(region,button)
+    if not QuestfundSlotOverlay or not isChild(region,QuestfundSlotOverlay) then return false end
+    local holder=region
+    while holder.parent~=QuestfundSlotOverlay do holder=holder.parent end
+    local actualX,actualY,actualW,actualH=holder:GetRect()
+    local expectedX,expectedY,expectedW,expectedH=button.icon:GetRect()
+    local scale=button:GetEffectiveScale()/UIParent:GetEffectiveScale()
+    expectedX,expectedY,expectedW,expectedH=expectedX*scale,expectedY*scale,expectedW*scale,expectedH*scale
+    return actualX and math.abs(actualX-expectedX)<0.001 and math.abs(actualY-expectedY)<0.001
+        and math.abs(actualW-expectedW)<0.001 and math.abs(actualH-expectedH)<0.001
+end
+
+local function isBorderEdge(texture,ancestor)
+    if texture.kind~="Texture" or texture.layer~="OVERLAY" or not texture.rgba or texture.blendMode=="ADD"
+        or not texture:IsVisible() then return false end
+    local onBorder=ancestor.icon and layoutForSlot(texture,ancestor) or isChild(texture,ancestor)
+    return onBorder
 end
 
 function border(button)
@@ -184,7 +248,7 @@ end
 
 function glowOpacity(button)
     for _,texture in ipairs(frames) do
-        if texture.kind=="Texture" and isChild(texture,button)
+        if texture.kind=="Texture" and layoutForSlot(texture,button)
             and texture.blendMode=="ADD" and texture:IsVisible() then
             return texture:GetAlpha()
         end
@@ -194,7 +258,7 @@ end
 
 function isBlinking(button)
     for _,group in ipairs(animationGroups) do
-        if isChild(group,button) and group:IsPlaying() then return true end
+        if layoutForSlot(group,button) and group:IsPlaying() then return true end
     end
     return false
 end
@@ -230,6 +294,16 @@ C_Container={
     GetContainerItemInfo=function(id,slot) return slots(id)[slot] end,
     GetContainerItemQuestInfo=function(id,slot) return slots(id)[slot].quest end,
 }
+C_Item={GetItemCount=function(itemID,includeBank,includeUses,includeReagentBank,includeAccountBank)
+    if includeBank or includeUses or includeReagentBank or includeAccountBank then return 99 end
+    local count=0
+    for bag=0,5 do
+        for _,entry in ipairs(bags[bag] or {}) do
+            if entry.itemID==itemID then count=count+entry.stackCount end
+        end
+    end
+    return count
+end}
 C_QuestLog={
     GetNumQuestLogEntries=function() return #active end,
     GetInfo=function(i) return {questID=active[i],isHeader=false,title=questTitles and questTitles[active[i]]} end,
@@ -265,6 +339,7 @@ Enum={BagIndex={Bank=-1,Reagentbag=5,ReagentBag=5,Reagentbank=-3,BankBag_1=6},To
 UIParent=CreateFrame("Frame")
 UIParent.GetWidth=function() return 1400 end
 UIParent.GetHeight=function() return 900 end
+UIParent.rect={0,0,1400,900}
 ContainerFrame1=CreateFrame("Frame","ContainerFrame1",UIParent)
 ContainerFrameCombinedBags=CreateFrame("Frame","ContainerFrameCombinedBags",UIParent)
 ContainerFrameCombinedBags:Hide()
@@ -297,14 +372,21 @@ cursorX,cursorY,minimapShape=300,225,"ROUND"
 function GetCursorPosition() return cursorX,cursorY end
 function GetMinimapShape() return minimapShape end
 UISpecialFrames,SlashCmdList={},{}
-GameTooltip={
-    IsOwned=function(self,owner) return self.owner==owner end,
-    SetOwner=function(self,owner) self.owner=owner; self.lines={} end,
-    SetText=function(self,title) self.title=title end,
-    AddLine=function(self,line) self.lines[#self.lines+1]=line end,
-    GetProcessingTooltipInfo=function(self) return self.processingInfo end,
-    Show=noop, Hide=function(self) self.owner=nil end,
-}
+function methods:IsOwned(owner) return self.owner==owner end
+function methods:SetOwner(owner,anchor) self.owner,self.ownerAnchor=owner,anchor;self.lines={} end
+function methods:GetOwner() return self.owner end
+function methods:GetAnchorType() return self.ownerAnchor end
+function methods:ClearLines() self.lines={} end
+function methods:AddLine(line) self.lines[#self.lines+1]=line end
+function methods:AddDoubleLine(left,right) self:AddLine(left.." "..right) end
+function methods:NumLines() return #self.lines end
+function methods:GetPrimaryTooltipInfo() return self.primaryInfo end
+function methods:GetPrimaryTooltipData() return self.primaryInfo and self.primaryInfo.tooltipData end
+function methods:GetProcessingTooltipInfo() return self.primaryInfo end
+GameTooltip=CreateFrame("GameTooltip","GameTooltip",UIParent)
+GameTooltip.rect={950,300,300,320}
+function GameTooltip:Hide() methods.Hide(self); self.owner=nil end
+GameTooltip:Hide()
 ColorPickerFrame={}
 function ColorPickerFrame:SetupColorPickerAndShow(info)
     self.info=info
@@ -329,12 +411,44 @@ TooltipDataProcessor={AddTooltipPostCall=function(kind,callback)
     assert(kind==Enum.TooltipDataType.Item)
     itemTooltipPostCalls[#itemTooltipPostCalls+1]=callback
 end}
-function hoverTooltip(tip,getter,args,append)
-    tip.lines={"Vorhandener WoW-Text"}
-    tip.processingInfo={getterName=getter,getterArgs=args,append=append}
-    for _, callback in ipairs(itemTooltipPostCalls) do callback(tip,{type=Enum.TooltipDataType.Item}) end
-    assert(tip.lines[1]=="Vorhandener WoW-Text")
-    return table.concat(tip.lines,"\n")
+function hoverTooltip(tip,getter,args,append,shownItemID,owner)
+    GameTooltip:Hide()
+    if tip~=GameTooltip then tick(); return "Vorhandener WoW-Text" end
+    if not owner then
+        for _,button in ipairs(testSlots) do
+            if button.bagID==args[1] and button.slotID==args[2] and button:IsVisible() then owner=button; break end
+        end
+    end
+    local entry=getter=="GetBagItem" and slots(args[1])[args[2]]
+    local data={type=Enum.TooltipDataType.Item,id=shownItemID or entry and entry.itemID}
+    tip:SetOwner(owner or UIParent,"ANCHOR_RIGHT")
+    tip.lines={"Vorhandener WoW-Text","Ein anderes Add-on"}
+    tip.primaryInfo={getterName=getter,getterArgs=args,append=append,tooltipData=data}
+    tip:Show()
+    tick()
+    assert(#itemTooltipPostCalls==0,"Questfund registered a native tooltip post-call")
+    assert(tip.lines[1]=="Vorhandener WoW-Text" and tip.lines[2]=="Ein anderes Add-on" and #tip.lines==2)
+    assert(tip:GetOwner()==(owner or UIParent))
+    local companion=QuestfundSlotTooltip
+    return companion and companion:IsShown() and table.concat(companion.lines,"\n") or "Vorhandener WoW-Text"
+end
+function assertNativeSlotsUnmodified()
+    assert(ContainerFrame1.UpdateItems==noop and ContainerFrameCombinedBags.UpdateItems==noop)
+    assert(BankFrame.BankPanel.GenerateItemSlotsForSelectedTab==noop)
+    assert(BankFrame.BankPanel.RefreshAllItemsForSelectedTab==noop)
+    for _,frame in ipairs({ContainerFrame1,ContainerFrameCombinedBags,BankFrame.BankPanel}) do
+        assert(not frame:GetScript("OnShow"))
+    end
+    for _,button in ipairs(testSlots) do
+        assert(select("#",button:GetChildren())==0 and button:IsProtected())
+        assert(button:GetScript("OnClick")==clickNativeSlot and not button:GetScript("OnShow") and not button.anchor)
+    end
+end
+function assertNativeSlotClick(button,bag,slot)
+    local priorClicks=#usedItems
+    button:GetScript("OnClick")(button,"RightButton")
+    local click=usedItems[priorClicks+1]
+    assert(#usedItems==priorClicks+1 and click[1]==bag and click[2]==slot and click[3]=="RightButton")
 end
 function Mixin(object,...)
     for i=1,select("#",...) do
@@ -674,16 +788,24 @@ local unknown=makeSlot(ContainerFrame1,1,2)
 local ordinary=makeSlot(ContainerFrame1,1,5)
 ContainerFrame1.items={repeatable,starter,questItem,unknown,ordinary}
 ContainerFrame1:UpdateItems()
+tick()
 local count,inactiveColor=border(questItem)
 local repeatCount,repeatColor=border(repeatable)
 local unknownCount,unknownColor=border(unknown)
 assert(count==4 and repeatCount==4 and unknownCount==4)
 assert(inactiveColor~=repeatColor and inactiveColor~=unknownColor and repeatColor~=unknownColor)
 assert(border(starter)==4 and border(ordinary)==0)
+assert(QuestfundSlotOverlay:GetParent()==UIParent)
+assertNativeSlotsUnmodified()
+questItem.icon.rect={351,260,32,32}
+questItem:SetScale(0.75)
+tick()
+assert(border(questItem)==4)
 assert(addon.GetSlotQuestInfo(1,1).status=="inactive")
 assert(addon.GetSlotQuestInfo(1,5)==nil)
 local info=hoverTooltip(GameTooltip,"GetBagItem",{1,1})
 assert(info:find("Questfund · Ohne aktive Quest",1,true))
+assert(info:find("|TInterface\\Icons\\",1,true))
 assert(info:find("Quest #98989",1,true))
 assert(hoverTooltip(GameTooltip,"GetBagItem",{1,2}):find("Questbezug unklar",1,true))
 assert(hoverTooltip(GameTooltip,"GetBagItem",{0,2}):find("Queststart",1,true))
@@ -698,9 +820,11 @@ assert(addon.GetSlotQuestInfo(1,1).activeQuests[98989])
 info=hoverTooltip(GameTooltip,"GetBagItem",{1,1})
 assert(info:find("Questfund · Aktive Quest",1,true))
 assert(info:find("Testquest in den Taschen",1,true))
+assertNativeSlotClick(questItem,1,1)
 info=hoverTooltip(GameTooltip,"GetBagItem",{0,1})
 assert(info:find("Aktiv · Zusätzlicher Runenstoff",1,true))
 assert(info:find("20 Stück pro Abgabe",1,true) and info:find("Vehena · Orgrimmar",1,true))
+assert(info:find("14 / 20 in den Taschen · 6 fehlen",1,true))
 
 combinedBags=true
 ContainerFrame1:Hide()
@@ -708,6 +832,7 @@ ContainerFrameCombinedBags.items={makeSlot(ContainerFrameCombinedBags,1,1)}
 ContainerFrameCombinedBags:Show()
 fire("USE_COMBINED_BAGS_CHANGED")
 ContainerFrameCombinedBags:UpdateItems()
+tick()
 local combined=ContainerFrameCombinedBags.items[1]
 assert(border(questItem)==0 and border(combined)==4)
 assert(select(2,border(combined))==activeColor)
@@ -716,6 +841,7 @@ fire("QUEST_LOG_UPDATE")
 assert(select(2,border(combined))==inactiveColor)
 bags[1][1]=item(900001,"Aufgeräumter Platz",1)
 ContainerFrameCombinedBags:UpdateItems()
+fire("BAG_UPDATE",1)
 assert(border(combined)==0)
 
 bank[6][1]=item(999997,"Aktive Beute in der Bank",1,true,98765,true)
@@ -730,15 +856,38 @@ assert(border(bankButton)==4 and select(2,border(bankButton))==activeColor)
 assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1}):find("Questfund · Aktive Quest",1,true))
 bankButton.slotID=2
 BankFrame.BankPanel:GenerateItemSlotsForSelectedTab()
+tick()
 assert(border(bankButton)==0)
 bankButton.slotID=1
 BankFrame.BankPanel:RefreshAllItemsForSelectedTab()
+tick()
 assert(border(bankButton)==4)
+assertNativeSlotsUnmodified()
 
 assert(hoverTooltip(GameTooltip,"GetBagItem",{6,2})=="Vorhandener WoW-Text")
 assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1},true)=="Vorhandener WoW-Text")
 assert(hoverTooltip(GameTooltip,"GetHyperlink",{6,1})=="Vorhandener WoW-Text")
 assert(hoverTooltip({},"GetBagItem",{6,1})=="Vorhandener WoW-Text")
+assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1},false,900002)=="Vorhandener WoW-Text")
+assert(not QuestfundSlotTooltip:IsShown())
+local unreadableArgs={6,1}
+canaccesstable=function(value) return value~=unreadableArgs end
+assert(hoverTooltip(GameTooltip,"GetBagItem",unreadableArgs)=="Vorhandener WoW-Text")
+canaccesstable=nil
+issecretvalue=function(value) return value=="GetBagItem" end
+assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1})=="Vorhandener WoW-Text")
+issecretvalue=nil
+assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1}):find("Questfund",1,true))
+GameTooltip:Hide()
+tick()
+assert(not QuestfundSlotTooltip:IsShown())
+
+local bagnon=CreateFrame("Frame","TestBagnon",UIParent)
+local bagnonButton=makeSlot(bagnon,0,1)
+assert(border(bagnonButton)==0)
+assert(hoverTooltip(GameTooltip,"GetBagItem",{0,1},false,nil,bagnonButton):find("Wiederholbare Abgabe",1,true))
+assert(hoverTooltip(GameTooltip,"GetHyperlink",{"item:14047"},false,14047,bagnonButton)=="Vorhandener WoW-Text")
+assertNativeSlotsUnmodified()
 click("Farbränder · An",QuestfundFenster)
 assert(QuestfundDB.slotBorders==false and border(bankButton)==0)
 assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1}):find("Questfund",1,true))
@@ -750,6 +899,7 @@ assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1})=="Vorhandener WoW-Text")
 -- The settings tab edits the live bag, bank, and preview borders independently of tooltips.
 bags[1][1]=item(999999,"Aktive Beute in der Tasche",1,true,98989,true)
 ContainerFrameCombinedBags:UpdateItems()
+fire("BAG_UPDATE_DELAYED")
 assert(select(2,border(combined))==activeColor)
 local defaultGlow=addon.GetBorderGlow()
 local defaultOpacity=glowOpacity(bankButton)
@@ -793,9 +943,11 @@ click("Blinken · Aus")
 assert(addon.GetBorderBlink() and isBlinking(combined) and isBlinking(bankButton))
 bankButton.slotID=2
 BankFrame.BankPanel:GenerateItemSlotsForSelectedTab()
+tick()
 assert(border(bankButton)==0 and not isBlinking(bankButton) and glowOpacity(bankButton)==0)
 bankButton.slotID=1
 BankFrame.BankPanel:RefreshAllItemsForSelectedTab()
+tick()
 assert(select(2,border(bankButton))==customColor and isBlinking(bankButton))
 click("Funde",QuestfundFenster,true)
 assert(find("Button","Wiederholbar") and select(2,border(combined))==customColor)

@@ -1,4 +1,4 @@
-# Questfund 0.8.0
+# Questfund 0.8.1
 
 Questfund durchsucht den Rucksack, die ausgerüsteten Taschen und die persönliche Bank in **World of Warcraft: Forever**. Dazu kommen Reagenzientasche und Reagenzienbank, soweit der Client sie anbietet. Öffne das Fenster mit `/questfund`. Mit Titan Panel findest du **Questfund** unter **Interface**.
 
@@ -25,7 +25,7 @@ In den WoW-Standardtaschen und in der geöffneten persönlichen Bank markiert Qu
 
 Unter `/questfund` → **Farbränder** kannst du jede der fünf Statusfarben einzeln ändern. Der **Glow-Stärke**-Regler reicht von 0 % (nur der Farbrand) bis 100 %. **Blinken** lässt die Ränder sanft pulsieren. Die Vorschau zeigt die Änderungen sofort. Deine Einstellungen werden pro Charakter gespeichert. **Standardwerte** stellt die ursprünglichen Farben, 35 % Glow und ausgeschaltetes Blinken wieder her.
 
-Beim Darüberfahren zeigt der Tooltip den Queststatus und bekannte Questnamen. Bei wiederholbaren Abgaben können die benötigte Menge, der Abgabe-NPC oder das Objekt und das Gebiet dazukommen. Unter `/questfund` kannst du **Farbränder** und **Tooltips** getrennt ein- und ausschalten.
+Beim Darüberfahren erscheint neben dem WoW-Tooltip eine Questfund-Karte mit Statussymbol und bekannten Questnamen. Aktive Quests stehen zuerst. Bei wiederholbaren Abgaben zeigt sie soweit verfügbar die benötigte Menge, den Taschenbestand, die Fehlmenge und den Abgabeort. Die Karte funktioniert auch bei anderen Taschenansichten, wenn sie den angezeigten Gegenstand über einen Live-Taschen- oder Bankplatz an WoW melden. Unter `/questfund` kannst du **Farbränder** und **Tooltips** getrennt ein- und ausschalten.
 
 ## Questfund-Fenster
 
