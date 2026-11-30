@@ -1,5 +1,18 @@
 # Changelog
 
+## Questfund 0.9.1
+
+- Draw quest item borders above the bag or bank window on an independent mouse-transparent layer. This addresses reports of detected items with invisible borders in the default combined bag.
+- Use screen-scaled slot geometry and verify the resulting border position before counting it as marked. The diagnostic report includes a sample slot and border position, layer, and opacity.
+- Keep the quest tooltip card steady while the game refreshes the same item tooltip. Update its text and position only when they change.
+
+## Questfund 0.9.0
+
+- Added quest item borders to the current character's live Bagnon bags and personal BagnonBank. The existing color, glow, and pulse settings apply to both.
+- Improved border placement for the default combined bag. Questfund reads existing slot positions and draws on its own mouse-transparent frames, with a slot-position fallback for icons without usable coordinates.
+- Kept the companion quest tooltip card and added a Diagnostics panel for separate border and tooltip switches. An error in one of these features pauses that feature for the session, with an option to retry it.
+- Diagnostics can collect Questfund errors locally and produce a copyable report of add-on versions, visible and marked slot counts, and sanitized error details. Open it from the main window or with `/questfund diagnose`.
+
 ## Questfund 0.8.1
 
 - Moved bag and bank highlights onto addon-owned overlays and removed hooks from the default bag and bank frames after a report of a blocked item-use action.

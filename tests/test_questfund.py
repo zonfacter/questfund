@@ -20,10 +20,11 @@ for key in ([[
     RegisterForClicks LockHighlight UnlockHighlight
     SetOrientation SetValueStep SetObeyStepOnDrag SetThumbTexture
     SetFromAlpha SetToAlpha SetDuration SetLooping SetOrder SetSmoothing SetDesaturated
+    SetMultiLine SetScrollChild SetFocus SetCursorPosition SetVerticalScroll HighlightText Raise
 ]]):gmatch("%S+") do methods[key]=noop end
 function CreateFrame(kind,name,parent)
     local frame=setmetatable({kind=kind,name=name,parent=parent,shown=true,enabled=true,events={},scripts={}}, {__index=methods})
-    if kind=="GameTooltip" then frame.width,frame.height,frame.lines=260,100,{} end
+    if kind=="GameTooltip" then frame.shown,frame.width,frame.height,frame.lines=false,260,100,{} end
     frames[#frames+1]=frame
     if name then _G[name]=frame end
     return frame
@@ -55,7 +56,7 @@ function methods:SetParent(parent) self.parent=parent end
 function methods:SetFrameLevel(level) self.frameLevel=level end
 function methods:GetFrameLevel() return self.frameLevel or 2 end
 function methods:SetFrameStrata(strata) self.strata=strata end
-function methods:GetFrameStrata() return self.strata or "MEDIUM" end
+function methods:GetFrameStrata() return self.strata or (self.parent and self.parent:GetFrameStrata()) or "MEDIUM" end
 function methods:SetScale(scale) self.scale=scale end
 function methods:GetScale() return self.scale or 1 end
 function methods:GetEffectiveScale() return self:GetScale()*(self.parent and self.parent:GetEffectiveScale() or 1) end
@@ -71,25 +72,54 @@ function methods:GetChildren()
     end
     return unpack(children)
 end
-function methods:SetPoint(...) self.anchor={...} end
-function methods:ClearAllPoints() self.anchor=nil end
+function methods:SetPoint(...)
+    local point=select(1,...)
+    if self.anchor and self.anchor[1]~=point then self.otherAnchor=self.anchor end
+    self.anchor={...}
+end
+function methods:ClearAllPoints() self.anchor,self.otherAnchor,self.allPoints=nil,nil,nil end
 function methods:SetAllPoints(target) self.allPoints=target or self.parent end
 local function anchorOffset(point,w,h)
     local x=point:find("LEFT") and 0 or point:find("RIGHT") and w or w/2
     local y=point:find("BOTTOM") and 0 or point:find("TOP") and h or h/2
     return x,y
 end
-function methods:GetRect()
-    if self.rect then return unpack(self.rect) end
-    if self.allPoints then return self.allPoints:GetRect() end
-    if not self.anchor or not self.width or not self.height then return end
-    local point,target,relative,x,y=unpack(self.anchor)
+local function anchorPosition(anchor,scale)
+    local point,target,relative,x,y=unpack(anchor)
     if type(target)~="table" then return end
-    local left,bottom,width,height=target:GetRect()
+    local left,bottom,width,height=target:GetScaledRect()
     if not left then return end
     local rx,ry=anchorOffset(relative,width,height)
-    local ownX,ownY=anchorOffset(point,self.width,self.height)
-    return left+rx+(x or 0)-ownX,bottom+ry+(y or 0)-ownY,self.width,self.height
+    return (left+rx)/scale+(x or 0),(bottom+ry)/scale+(y or 0),point
+end
+function methods:GetRect()
+    if self.rect then return unpack(self.rect) end
+    local scale=self:GetEffectiveScale()
+    if self.allPoints then
+        local x,y,w,h=self.allPoints:GetScaledRect()
+        if x then return x/scale,y/scale,w/scale,h/scale end
+        return
+    end
+    if not self.anchor then return end
+    local x,y,point=anchorPosition(self.anchor,scale)
+    if not x then return end
+    local width,height=self.width,self.height
+    if not (width and height) and self.otherAnchor then
+        local otherX,otherY=anchorPosition(self.otherAnchor,scale)
+        if otherX then width,height=width or math.abs(x-otherX),height or math.abs(y-otherY) end
+    end
+    if not (width and height) then return end
+    local ownX,ownY=anchorOffset(point,width,height)
+    return x-ownX,y-ownY,width,height
+end
+function methods:GetScaledRect()
+    local x,y,w,h=self:GetRect()
+    if not x then return end
+    local scale=self:GetEffectiveScale()
+    return x*scale,y*scale,w*scale,h*scale
+end
+function methods:IsRectValid()
+    return self.rectValid~=false and self:GetRect()~=nil
 end
 function methods:GetLeft() local x=self:GetRect(); return x end
 function methods:GetBottom() local _,y=self:GetRect(); return y end
@@ -142,16 +172,23 @@ function methods:SetShown(shown)
     if script then script(self) end
 end
 function methods:Show() self:SetShown(true) end
-function methods:Hide() self:SetShown(false) end
+function methods:Hide()
+    self:SetShown(false)
+    if self.kind=="GameTooltip" then self.owner=nil end
+end
 function methods:SetEnabled(value) self.enabled=value end
 function fire(name,...)
     for _, frame in ipairs(frames) do
         if frame.events[name] then frame.scripts.OnEvent(frame,name,...) end
     end
 end
-function tick()
+local sessionTime=0
+function GetTime() return sessionTime end
+function tick(delta)
+    delta=delta or 0.2
+    sessionTime=sessionTime+delta
     for _,frame in ipairs(frames) do
-        if frame:IsVisible() and frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame,0.2) end
+        if frame:IsVisible() and frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame,delta) end
     end
 end
 function find(kind,text,parent,exact)
@@ -211,12 +248,12 @@ local function layoutForSlot(region,button)
     if not QuestfundSlotOverlay or not isChild(region,QuestfundSlotOverlay) then return false end
     local holder=region
     while holder.parent~=QuestfundSlotOverlay do holder=holder.parent end
-    local actualX,actualY,actualW,actualH=holder:GetRect()
-    local expectedX,expectedY,expectedW,expectedH=button.icon:GetRect()
-    local scale=button:GetEffectiveScale()/UIParent:GetEffectiveScale()
-    expectedX,expectedY,expectedW,expectedH=expectedX*scale,expectedY*scale,expectedW*scale,expectedH*scale
-    return actualX and math.abs(actualX-expectedX)<0.001 and math.abs(actualY-expectedY)<0.001
-        and math.abs(actualW-expectedW)<0.001 and math.abs(actualH-expectedH)<0.001
+    local actualX,actualY,actualW,actualH=holder:GetScaledRect()
+    local icon=button.icon
+    local expected=icon:IsRectValid() and not icon.expectButtonGeometry and icon or button
+    local expectedX,expectedY,expectedW,expectedH=expected:GetScaledRect()
+    if actualX and math.abs(actualX-expectedX)<0.001 and math.abs(actualY-expectedY)<0.001
+        and math.abs(actualW-expectedW)<0.001 and math.abs(actualH-expectedH)<0.001 then return holder end
 end
 
 local function isBorderEdge(texture,ancestor)
@@ -237,6 +274,45 @@ function border(button)
         end
     end
     return count,rgb
+end
+
+function overlayForSlot(button)
+    for _,frame in ipairs(frames) do
+        if frame.kind=="Frame" and frame.parent==QuestfundSlotOverlay and frame:IsVisible() then
+            local holder=layoutForSlot(frame,button)
+            if holder then return holder end
+        end
+    end
+end
+
+local strataOrder={BACKGROUND=1,LOW=2,MEDIUM=3,HIGH=4,DIALOG=5,FULLSCREEN=6,FULLSCREEN_DIALOG=7,TOOLTIP=8}
+function assertBorderPlacement(button,foreground,expectedStrata)
+    local holder=assert(overlayForSlot(button))
+    local x,y,w,h=holder:GetScaledRect()
+    local scale=holder:GetEffectiveScale()
+    local expected={
+        {x+scale,y+h-3*scale,w-2*scale,2*scale},
+        {x+scale,y+scale,w-2*scale,2*scale},
+        {x+scale,y+3*scale,2*scale,h-6*scale},
+        {x+w-3*scale,y+3*scale,2*scale,h-6*scale},
+    }
+    local count=0
+    for _,edge in ipairs(frames) do
+        if isBorderEdge(edge,button) then
+            count=count+1
+            local ex,ey,ew,eh=edge:GetScaledRect()
+            local rect=assert(expected[count])
+            assert(ex and math.abs(ex-rect[1])<0.001 and math.abs(ey-rect[2])<0.001
+                and math.abs(ew-rect[3])<0.001 and math.abs(eh-rect[4])<0.001,"border edge is not inside the slot")
+            local borderLayer=edge:GetParent()
+            assert(borderLayer:GetFrameStrata()==expectedStrata and holder:GetFrameStrata()==expectedStrata)
+            assert(strataOrder[expectedStrata]>strataOrder[foreground:GetFrameStrata()]
+                or expectedStrata==foreground:GetFrameStrata() and borderLayer:GetFrameLevel()>foreground:GetFrameLevel(),
+                "border was painted under the foreground")
+            assert(edge:GetEffectiveAlpha()>0)
+        end
+    end
+    assert(count==4)
 end
 
 function hasBorderColor(ancestor,color)
@@ -309,7 +385,10 @@ C_QuestLog={
     GetInfo=function(i) return {questID=active[i],isHeader=false,title=questTitles and questTitles[active[i]]} end,
     IsOnQuest=function(id) for _,i in ipairs(active) do if id==i then return true end end return false end,
     IsQuestFlaggedCompleted=function(id) return id==2 and doneStarter==true or false end,
-    GetTitleForQuestID=function(id) if id==7837 then return "Zusätzlicher Runenstoff" end end,
+    GetTitleForQuestID=function(id)
+        if id==7837 then return "Zusätzlicher Runenstoff" end
+        return questTitles and questTitles[id]
+    end,
     GetQuestObjectives=function(id) if id==7837 then return liveObjectives end end,
     GetNextWaypoint=function(id) if id==98765 then return 1454,0.25,0.5 end end,
 }
@@ -341,15 +420,16 @@ UIParent.GetWidth=function() return 1400 end
 UIParent.GetHeight=function() return 900 end
 UIParent.rect={0,0,1400,900}
 ContainerFrame1=CreateFrame("Frame","ContainerFrame1",UIParent)
+ContainerFrameContainer={ContainerFrames={ContainerFrame1}}
 ContainerFrameCombinedBags=CreateFrame("Frame","ContainerFrameCombinedBags",UIParent)
 ContainerFrameCombinedBags:Hide()
 for _,container in ipairs({ContainerFrame1,ContainerFrameCombinedBags}) do
-    container.items={}
-    container.EnumerateValidItems=function(self) return ipairs(self.items) end
+    container.Items={}
+    container.EnumerateValidItems=function() error("Questfund called a lazy native slot iterator") end
     container.UpdateItems=noop
 end
 function ContainerFrameUtil_EnumerateContainerFrames()
-    return ipairs(combinedBags and {ContainerFrameCombinedBags,ContainerFrame1} or {ContainerFrame1})
+    error("Questfund called a lazy native frame enumerator")
 end
 BankFrame=CreateFrame("Frame","BankFrame",UIParent)
 BankFrame:Hide()
@@ -385,8 +465,6 @@ function methods:GetPrimaryTooltipData() return self.primaryInfo and self.primar
 function methods:GetProcessingTooltipInfo() return self.primaryInfo end
 GameTooltip=CreateFrame("GameTooltip","GameTooltip",UIParent)
 GameTooltip.rect={950,300,300,320}
-function GameTooltip:Hide() methods.Hide(self); self.owner=nil end
-GameTooltip:Hide()
 ColorPickerFrame={}
 function ColorPickerFrame:SetupColorPickerAndShow(info)
     self.info=info
@@ -431,6 +509,18 @@ function hoverTooltip(tip,getter,args,append,shownItemID,owner)
     assert(tip:GetOwner()==(owner or UIParent))
     local companion=QuestfundSlotTooltip
     return companion and companion:IsShown() and table.concat(companion.lines,"\n") or "Vorhandener WoW-Text"
+end
+function trackTooltipChanges(tooltip)
+    local calls={}
+    for _,name in ipairs({"Show","Hide","SetOwner","ClearLines","ClearAllPoints","SetPoint"}) do
+        local original=tooltip[name]
+        calls[name]=0
+        tooltip[name]=function(frame,...)
+            calls[name]=calls[name]+1
+            return original(frame,...)
+        end
+    end
+    return calls
 end
 function assertNativeSlotsUnmodified()
     assert(ContainerFrame1.UpdateItems==noop and ContainerFrameCombinedBags.UpdateItems==noop)
@@ -786,7 +876,7 @@ local starter=makeSlot(ContainerFrame1,0,2)
 local questItem=makeSlot(ContainerFrame1,1,1)
 local unknown=makeSlot(ContainerFrame1,1,2)
 local ordinary=makeSlot(ContainerFrame1,1,5)
-ContainerFrame1.items={repeatable,starter,questItem,unknown,ordinary}
+ContainerFrame1.Items={repeatable,starter,questItem,unknown,ordinary}
 ContainerFrame1:UpdateItems()
 tick()
 local count,inactiveColor=border(questItem)
@@ -797,10 +887,21 @@ assert(inactiveColor~=repeatColor and inactiveColor~=unknownColor and repeatColo
 assert(border(starter)==4 and border(ordinary)==0)
 assert(QuestfundSlotOverlay:GetParent()==UIParent)
 assertNativeSlotsUnmodified()
+local foreground=CreateFrame("Frame",nil,ContainerFrame1)
+foreground:SetFrameLevel(400)
+foreground:SetFrameStrata("MEDIUM")
+foreground:SetAllPoints(questItem)
+assertBorderPlacement(questItem,foreground,"HIGH")
+UIParent.rect={19,11,1400,900}
+UIParent:SetScale(0.85)
+questItem.rect={349,258,36,36}
 questItem.icon.rect={351,260,32,32}
 questItem:SetScale(0.75)
 tick()
-assert(border(questItem)==4)
+assertBorderPlacement(questItem,foreground,"HIGH")
+UIParent.rect={0,0,1400,900}
+UIParent:SetScale(1)
+tick()
 assert(addon.GetSlotQuestInfo(1,1).status=="inactive")
 assert(addon.GetSlotQuestInfo(1,5)==nil)
 local info=hoverTooltip(GameTooltip,"GetBagItem",{1,1})
@@ -826,16 +927,58 @@ assert(info:find("Aktiv · Zusätzlicher Runenstoff",1,true))
 assert(info:find("20 Stück pro Abgabe",1,true) and info:find("Vehena · Orgrimmar",1,true))
 assert(info:find("14 / 20 in den Taschen · 6 fehlen",1,true))
 
-combinedBags=true
 ContainerFrame1:Hide()
-ContainerFrameCombinedBags.items={makeSlot(ContainerFrameCombinedBags,1,1)}
+ContainerFrameCombinedBags.Items={makeSlot(ContainerFrameCombinedBags,1,1)}
 ContainerFrameCombinedBags:Show()
 fire("USE_COMBINED_BAGS_CHANGED")
 ContainerFrameCombinedBags:UpdateItems()
 tick()
-local combined=ContainerFrameCombinedBags.items[1]
+local combined=ContainerFrameCombinedBags.Items[1]
 assert(border(questItem)==0 and border(combined)==4)
 assert(select(2,border(combined))==activeColor)
+foreground:SetParent(ContainerFrameCombinedBags)
+foreground:SetAllPoints(combined)
+assertBorderPlacement(combined,foreground,"HIGH")
+ContainerFrameContainer.ContainerFrames[2]=ContainerFrameCombinedBags
+tick()
+assert(border(combined)==4,"duplicate combined frame painted twice")
+ContainerFrameContainer.ContainerFrames[2]=nil
+local iconRect=combined.icon.rect
+combined.icon.rectValid=false
+combined:SetFrameStrata("MEDIUM")
+ContainerFrameCombinedBags:SetFrameStrata("HIGH")
+combined:SetFrameLevel(12)
+tick()
+assert(border(combined)==4,"combined bag did not fall back to button geometry")
+assertBorderPlacement(combined,ContainerFrameCombinedBags,"DIALOG")
+local reportWithBorder=addon.GetDiagnosticReport()
+assert(reportWithBorder:find("1 visible, 1 marked",1,true))
+assert(reportWithBorder:find(" / HIGH -> DIALOG / alpha 1.0",1,true))
+local slotSample,borderSample=reportWithBorder:match("Slot ([^/]-) / border ([^/]-) /")
+assert(slotSample and slotSample==borderSample,"diagnostics do not report the aligned border")
+combined.icon.rectValid=true
+combined.icon.rect={100,100,32,32}
+combined.icon.expectButtonGeometry=true
+tick()
+assertBorderPlacement(combined,ContainerFrameCombinedBags,"DIALOG")
+combined.icon.expectButtonGeometry=nil
+combined.icon.rect=iconRect
+combined.rectValid=false
+tick()
+assert(not overlayForSlot(combined))
+assert(addon.GetDiagnosticReport():find("1 visible, 0 marked (unavailable-slot-geometry)",1,true))
+combined.rectValid=true
+local buttonRect=combined.rect
+combined.rect={-80,238,36,36}
+combined.icon.expectButtonGeometry=true
+tick()
+assert(not overlayForSlot(combined))
+assert(addon.GetDiagnosticReport():find("1 visible, 0 marked (slot-off-screen)",1,true))
+combined.rect=buttonRect
+combined.icon.expectButtonGeometry=nil
+tick()
+assertBorderPlacement(combined,ContainerFrameCombinedBags,"DIALOG")
+assertNativeSlotClick(combined,1,1)
 setActive()
 fire("QUEST_LOG_UPDATE")
 assert(select(2,border(combined))==inactiveColor)
@@ -882,11 +1025,149 @@ GameTooltip:Hide()
 tick()
 assert(not QuestfundSlotTooltip:IsShown())
 
+-- Blizzard can rebuild a standing tooltip and invalidate its rectangle before the next layout.
+local companion=QuestfundSlotTooltip
+local changes=trackTooltipChanges(companion)
+assert(hoverTooltip(GameTooltip,"GetBagItem",{6,1},false,nil,bankButton):find("Questfund",1,true))
+assert(changes.Show==1 and changes.Hide==0 and changes.SetOwner==1)
+assert(changes.ClearLines==1 and changes.ClearAllPoints==1 and changes.SetPoint==1)
+
+local originalRect=GameTooltip.rect
+local originalInfo=GameTooltip.primaryInfo
+GameTooltip.primaryInfo={getterName="GetBagItem",getterArgs={6,1},tooltipData=originalInfo.tooltipData}
+tick(0.13)
+fire("BAG_UPDATE",6)
+fire("BAG_UPDATE_DELAYED")
+tick(0.13)
+GameTooltip.rectValid=false
+for _=1,3 do tick(0.13) end
+GameTooltip.rectValid=true
+tick(0.13)
+GameTooltip.rect={950.2,300,300,320}
+tick(0.13)
+assert(companion:IsShown() and changes.Show==1 and changes.Hide==0 and changes.SetOwner==1)
+assert(changes.ClearLines==1 and changes.ClearAllPoints==1 and changes.SetPoint==1)
+
+-- A real position or content change updates the visible card once, without toggling it.
+GameTooltip.rect={974,300,300,320}
+tick(0.13)
+assert(changes.ClearAllPoints==2 and changes.SetPoint==2)
+local title=questTitles[98765]
+questTitles[98765]="Aktualisierter Name der Bankquest"
+fire("QUEST_DATA_LOAD_RESULT",98765,true)
+assert(table.concat(companion.lines,"\n"):find("Aktualisierter Name der Bankquest",1,true))
+assert(companion:IsShown() and changes.ClearLines==2 and changes.Show==2 and changes.Hide==0 and changes.SetOwner==1,
+    ("shown=%s / clear=%d / show=%d / hide=%d / owner=%d"):format(tostring(companion:IsShown()), changes.ClearLines,
+        changes.Show, changes.Hide, changes.SetOwner))
+assert(changes.ClearAllPoints==2 and changes.SetPoint==2)
+questTitles[98765]=title
+fire("QUEST_DATA_LOAD_RESULT",98765,true)
+
+GameTooltip.primaryInfo=nil
+tick(0.13)
+assert(companion:IsShown() and changes.Hide==0)
+GameTooltip.primaryInfo=originalInfo
+tick(0.13)
+assert(companion:IsShown() and changes.Show==3 and changes.SetOwner==1)
+
+GameTooltip.primaryInfo=nil
+tick(0.13)
+assert(companion:IsShown())
+tick(0.13)
+assert(not companion:IsShown() and changes.Hide==1)
+tick(0.13)
+assert(changes.Hide==1)
+GameTooltip.primaryInfo=originalInfo
+tick(0.13)
+assert(companion:IsShown() and changes.Show==4 and changes.SetOwner==2)
+
+GameTooltip:SetOwner(UIParent,"ANCHOR_RIGHT")
+GameTooltip.primaryInfo=nil
+tick(0.13)
+assert(not companion:IsShown() and changes.Hide==2,"hovering another owner must hide the old card promptly")
+GameTooltip:Hide()
+GameTooltip.rect=originalRect
+tick(0.13)
+
 local bagnon=CreateFrame("Frame","TestBagnon",UIParent)
+local bagnonBank=CreateFrame("Frame","TestBagnonBank",UIParent)
 local bagnonButton=makeSlot(bagnon,0,1)
+local bagnonBankButton=makeSlot(bagnonBank,6,1)
+local cachedButton=makeSlot(bagnonBank,13,1)
+local wrongBagButton=makeSlot(bagnon,6,1)
+local player, alt={},{}
+Bagnon={player=player,NumBags=5,LastBankBag=12,Frames={}}
+function Bagnon.Frames:Get(id)
+    if id=="inventory" then return bagnon end
+    if id=="bank" then return bagnonBank end
+    error("Questfund tried to inspect an unrelated Bagnon window")
+end
+for _, frame in ipairs({bagnon,bagnonBank}) do
+    frame.owner=player
+    function frame:IsCached() return self.cached end
+end
+for _, button in ipairs({bagnonButton,bagnonBankButton,cachedButton,wrongBagButton}) do
+    function button:GetSlot() return self:GetBagID(),self:GetID() end
+end
+bagnon.ItemGroup={buttons={bagnonButton,wrongBagButton}}
+bagnonBank.ItemGroup={buttons={bagnonBankButton,cachedButton}}
+bank[13]={[1]=item(14047,"Kontobank",5)}
 assert(border(bagnonButton)==0)
+tick()
+assert(border(bagnonButton)==4 and border(bagnonBankButton)==4)
+assert(border(cachedButton)==0 and border(wrongBagButton)==0)
+assertNativeSlotClick(bagnonButton,0,1)
+assertNativeSlotClick(bagnonBankButton,6,1)
+bagnon.owner=alt
+bagnonBank.cached=true
+tick()
+assert(border(bagnonButton)==0 and border(bagnonBankButton)==0)
+bagnon.owner=player
+bagnonBank.cached=nil
+bagnonButton:Hide()
+tick()
+assert(border(bagnonButton)==0 and border(bagnonBankButton)==4)
+bagnonButton:Show()
+addon.SetFeatureEnabled("bagnonBankBorders",false)
+assert(border(bagnonButton)==4 and border(bagnonBankButton)==0 and border(bankButton)==4)
+addon.SetFeatureEnabled("bagnonBankBorders",true)
+assert(border(bagnonBankButton)==4)
 assert(hoverTooltip(GameTooltip,"GetBagItem",{0,1},false,nil,bagnonButton):find("Wiederholbare Abgabe",1,true))
 assert(hoverTooltip(GameTooltip,"GetHyperlink",{"item:14047"},false,14047,bagnonButton)=="Vorhandener WoW-Text")
+
+local report=addon.GetDiagnosticReport()
+assert(report:find("Bagnon bags: on / 1 visible, 1 marked",1,true))
+fire("ADDON_ACTION_FORBIDDEN","SomeOtherAddon","UNKNOWN()")
+assert(addon.GetDiagnosticReport()==report)
+fire("ADDON_ACTION_FORBIDDEN","Questfund","UNKNOWN()")
+assert(addon.GetDiagnosticReport():find("unattributed] ADDON_ACTION_FORBIDDEN",1,true))
+assert(addon.IsFeatureEnabled("blizzardBorders") and addon.IsFeatureEnabled("bagnonBorders"))
+local getSlot=bagnonButton.GetSlot
+function bagnonButton:GetSlot()
+    error("Interface/AddOns/Questfund/BagnonAnzeige.lua:58: attempt to call private-character-value",0)
+end
+tick()
+assert(not addon.IsFeatureEnabled("bagnonBorders") and addon.IsFeatureEnabled("bagnonBankBorders"))
+assert(border(bagnonButton)==0 and border(bagnonBankButton)==4 and border(bankButton)==4)
+assert(hoverTooltip(GameTooltip,"GetBagItem",{0,1},false,nil,bagnonButton):find("Wiederholbare Abgabe",1,true))
+report=addon.GetDiagnosticReport()
+assert(report:find("BagnonAnzeige.lua:58",1,true) and not report:find("private-character-value",1,true))
+bagnonButton.GetSlot=getSlot
+click("Diagnose",QuestfundFenster,true)
+assert(QuestfundDiagnose:IsShown())
+assert(find("FontString","Nach Fehler pausiert",QuestfundDiagnose,true))
+click("Pausierte Funktionen neu starten",QuestfundDiagnose,true)
+assert(border(bagnonButton)==4 and addon.IsFeatureEnabled("bagnonBorders"))
+click("Fehlerbericht auswählen",QuestfundDiagnose,true)
+local exported=assert(find("EditBox","Questfund ? diagnostics"))
+assert(exported:GetText()==addon.GetDiagnosticReport())
+click("Fehlerprotokoll · An",QuestfundDiagnose,true)
+local reportCount=#QuestfundDB.diagnosticLog
+fire("ADDON_ACTION_BLOCKED","Questfund","UseContainerItem")
+assert(#QuestfundDB.diagnosticLog==reportCount)
+click("Fehlerprotokoll · Aus",QuestfundDiagnose,true)
+SlashCmdList.QUESTFUND("diagnose")
+assert(not QuestfundDiagnose:IsShown())
 assertNativeSlotsUnmodified()
 click("Farbränder · An",QuestfundFenster)
 assert(QuestfundDB.slotBorders==false and border(bankButton)==0)
@@ -999,4 +1280,4 @@ assert(reloadCount==2 and not QuestfundDB.language and addon.GetLanguage()=="deD
 gameLocale="frFR"
 assert(addon.GetLanguage()=="enUS")
 """)
-print("PASS: inventory, English/German language switching, appearance settings, borders and tooltips, quest log and navigation.")
+print("PASS: inventory, native and Bagnon borders, companion tooltip, diagnostics, localization, appearance, and navigation.")

@@ -184,16 +184,25 @@ local function build()
             control:SetText(text..(enabled and T(" · An"," · On") or T(" · Aus"," · Off")))
             control.bg:SetColorTexture(unpack(enabled and color.selected or color.row))
         end
-        local control=button(f,x,568,107,25,text,function(self)
-            QuestfundDB[key]=QuestfundDB[key]==false
-            update(self)
-            addon.RefreshQuestSlots()
+        local control=button(f,x,568,107,25,text,function()
+            local enable = QuestfundDB[key]==false
+            if key=="slotTooltips" then addon.SetFeatureEnabled(key,enable)
+            else
+                QuestfundDB[key]=enable
+                addon.RefreshSlotDecorations()
+            end
         end)
-        update(control)
+        return function() update(control) end
     end
-    local legend=label(results,16,575,560,"",nil,color.muted)
-    slotToggle(595,"slotBorders",T("Farbränder","Borders"))
-    slotToggle(711,"slotTooltips","Tooltips")
+    local legend=label(results,16,575,445,"",nil,color.muted)
+    button(f,479,568,107,25,T("Diagnose","Diagnostics"),addon.ToggleDiagnostics)
+    local updateBorders = slotToggle(595,"slotBorders",T("Farbränder","Borders"))
+    local updateTooltips = slotToggle(711,"slotTooltips","Tooltips")
+    function addon.UpdateSlotToggleLabels()
+        updateBorders()
+        updateTooltips()
+    end
+    addon.UpdateSlotToggleLabels()
 
     local foundTab,settingsTab
     local function showSettings(open)
@@ -480,6 +489,7 @@ SlashCmdList.QUESTFUND=function(message)
         elseif argument=="auto" then addon.SetLanguage(nil)
         else print("Questfund · /questfund lang en|de|auto") end
     elseif (command=="stop" or command=="stopp") and argument=="" then addon.StopTracking()
+    elseif (command=="diagnose" or command=="debug") and argument=="" then addon.ToggleDiagnostics()
     else addon.ToggleWindow() end
 end
 

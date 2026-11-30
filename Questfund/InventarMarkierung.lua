@@ -15,7 +15,7 @@ function addon.GetStatusLabel(status)
     if style then return T(style[1],style[3]) end
 end
 
-local borders, slots = {}, {}
+local slots = {}
 local overlay, companion, displayed
 local pending, revision = false, 0
 local defaultGlow = 35
@@ -171,23 +171,53 @@ local function accessibleTable(value)
     return readable(value) and type(value) == "table" and (not canaccesstable or canaccesstable(value))
 end
 
-local function visible(frame)
-    return readable(frame) and frame and (not frame.IsForbidden or not frame:IsForbidden()) and frame:IsVisible()
+local function accessibleRegion(region)
+    if not readable(region) then return false end
+    local kind = type(region)
+    return kind=="userdata" or (kind=="table" and (not canaccesstable or canaccesstable(region)))
 end
 
-local function screenRect(region, frame)
-    if not (region and region.GetRect) or (region.IsForbidden and region:IsForbidden()) then return end
-    local x,y,w,h = region:GetRect()
-    local scale = frame:GetEffectiveScale()
-    local parentScale = UIParent:GetEffectiveScale()
-    if not (finite(x) and finite(y) and finite(w) and finite(h) and w>0 and h>0
-        and finite(scale) and finite(parentScale) and scale>0 and parentScale>0) then return end
-    local ratio = scale/parentScale
-    return x*ratio,y*ratio,w*ratio,h*ratio
+local function visible(frame)
+    if not (accessibleRegion(frame) and frame.IsVisible)
+        or (frame.IsForbidden and frame:IsForbidden()) then return false end
+    local shown = frame:IsVisible()
+    return readable(shown) and shown
+end
+
+local function pixelRect(region, waitForLayout)
+    if not accessibleRegion(region)
+        or (region.IsForbidden and region:IsForbidden()) then return end
+    if waitForLayout and region.IsRectValid then
+        local valid = region:IsRectValid()
+        if not readable(valid) or not valid then return end
+    end
+    if region.GetScaledRect then
+        local x,y,w,h = region:GetScaledRect()
+        if finite(x) and finite(y) and finite(w) and finite(h) and w>0 and h>0 then return x,y,w,h end
+    elseif region.GetRect and region.GetEffectiveScale then
+        local x,y,w,h = region:GetRect()
+        local scale = region:GetEffectiveScale()
+        if finite(x) and finite(y) and finite(w) and finite(h) and w>0 and h>0 and finite(scale) and scale>0 then
+            return x*scale,y*scale,w*scale,h*scale
+        end
+    end
+end
+
+local function screenRect(region, root, waitForLayout)
+    local x,y,w,h = pixelRect(region,waitForLayout)
+    if x then return (x-root.x)/root.scale,(y-root.y)/root.scale,w/root.scale,h/root.scale end
+end
+
+local function rootGeometry()
+    local scale = UIParent:GetEffectiveScale()
+    local x,y,w,h = pixelRect(UIParent)
+    if x and finite(scale) and scale>0 then
+        return {scale=scale,x=x,y=y,width=w/scale,height=h/scale}
+    end
 end
 
 local function getSlot(bag,slot)
-    if not (finite(bag) and finite(slot) and slot>0) then return end
+    if not (finite(bag) and finite(slot) and slot>0 and bag%1==0 and slot%1==0) then return end
     local bagSlots = slots[bag]
     if not bagSlots then
         bagSlots = {}
@@ -199,38 +229,45 @@ local function getSlot(bag,slot)
     return bagSlots[slot]
 end
 
-local function borderAt(index)
+local function disableMouse(frame)
+    frame:EnableMouse(false)
+    if frame.SetMouseClickEnabled then frame:SetMouseClickEnabled(false) end
+    if frame.SetMouseMotionEnabled then frame:SetMouseMotionEnabled(false) end
+end
+
+local function borderAt(borders,index)
     if borders[index] then return borders[index] end
     if not overlay then
         overlay = CreateFrame("Frame","QuestfundSlotOverlay",UIParent)
         overlay:SetAllPoints(UIParent)
-        overlay:EnableMouse(false)
+        disableMouse(overlay)
     end
     local frame = CreateFrame("Frame",nil,overlay)
-    frame:EnableMouse(false)
+    disableMouse(frame)
     local entry = {frame=frame,border=addon.CreateQuestBorder(frame)}
+    disableMouse(entry.border.layer)
     borders[index] = entry
     return entry
 end
 
-local function drawSlot(index,button,bag,slot)
-    local row = getSlot(bag,slot)
-    if not row then return index end
-    local alpha = button:GetEffectiveAlpha()
-    if not finite(alpha) or alpha<=0 then return index end
-    local icon = button.icon or button.Icon or button
-    local x,y,w,h = screenRect(icon,button)
-    if not x then return index end
+local strata = {"BACKGROUND","LOW","MEDIUM","HIGH","DIALOG","FULLSCREEN","FULLSCREEN_DIALOG"}
+local ranks = {WORLD=0}
+for i, name in ipairs(strata) do ranks[name] = i end
+ranks.TOOLTIP = #strata+1
 
+local function strataRank(frame)
+    if not frame then return 0 end
+    local name = frame:GetFrameStrata()
+    return readable(name) and ranks[name] or 0
+end
+
+local function drawSlot(entry,status,alpha,rank,x,y,w,h)
     -- Only position Questfund-owned frames. Blizzard item buttons are read-only sources.
-    local entry = borderAt(index+1)
     local frame = entry.frame
-    local strata,level = button:GetFrameStrata(),button:GetFrameLevel()
-    if entry.strata~=strata or entry.level~=level then
-        frame:SetFrameStrata(strata)
-        frame:SetFrameLevel(level+1)
-        entry.border.layer:SetFrameLevel(level+2)
-        entry.strata,entry.level = strata,level
+    if entry.rank~=rank then
+        frame:SetFrameStrata(strata[rank])
+        entry.border.layer:SetFrameStrata(strata[rank])
+        entry.rank = rank
     end
     if entry.x~=x or entry.y~=y then
         frame:ClearAllPoints()
@@ -246,45 +283,126 @@ local function drawSlot(index,button,bag,slot)
         entry.alpha = alpha
     end
     frame:Show()
-    if entry.status~=row.status or entry.revision~=revision then
-        addon.UpdateQuestBorder(entry.border,row.status)
-        entry.status,entry.revision = row.status,revision
+    if entry.status~=status or entry.revision~=revision then
+        addon.UpdateQuestBorder(entry.border,status)
+        entry.status,entry.revision = status,revision
     end
-    return index+1
 end
 
-local function updateBorders()
-    local count = 0
-    if enabled("slotBorders") then
-        if ContainerFrameUtil_EnumerateContainerFrames then
-            for _, frame in ContainerFrameUtil_EnumerateContainerFrames() do
-                if visible(frame) and frame.EnumerateValidItems then
-                    for _, button in frame:EnumerateValidItems() do
-                        if visible(button) then count=drawSlot(count,button,button:GetBagID(),button:GetID()) end
-                    end
-                end
-            end
-        end
-        local panel = BankFrame and BankFrame.BankPanel
-        if visible(panel) and panel.EnumerateValidItems then
-            for button in panel:EnumerateValidItems() do
-                if visible(button) then count=drawSlot(count,button,button:GetBankTabID(),button:GetContainerSlotID()) end
-            end
+local function visitBlizzardSlots(visit)
+    local function container(frame)
+        if not (visible(frame) and accessibleTable(frame.Items)) then return end
+        for _, button in ipairs(frame.Items) do
+            if visible(button) then visit(button,button:GetBagID(),button:GetID(),frame) end
         end
     end
-    for i=count+1,#borders do
-        local entry = borders[i]
-        if entry.status then
+    -- Read frames and slots already laid out by WoW. The container utility and
+    -- valid-item iterator can initialize Blizzard state when called.
+    local combined = ContainerFrameCombinedBags
+    container(combined)
+    local frames = ContainerFrameContainer and ContainerFrameContainer.ContainerFrames
+    if accessibleTable(frames) then
+        for _, frame in ipairs(frames) do
+            if not combined or not rawequal(frame,combined) then container(frame) end
+        end
+    end
+    local panel = BankFrame and BankFrame.BankPanel
+    if visible(panel) and panel.EnumerateValidItems then
+        for button in panel:EnumerateValidItems() do
+            if visible(button) then visit(button,button:GetBankTabID(),button:GetContainerSlotID(),BankFrame) end
+        end
+    end
+end
+
+local sources = {
+    {key="blizzardBorders", visit=visitBlizzardSlots, borders={}},
+    {key="bagnonBorders", visit=addon.VisitBagnonSlots, borders={}},
+    {key="bagnonBankBorders", visit=addon.VisitBagnonSlots, borders={}},
+}
+
+local function slotRect(button,root)
+    local bx,by,bw,bh = screenRect(button,root,true)
+    if not bx then return end
+    local icon = button.icon
+    if not accessibleRegion(icon) then icon = button.Icon end
+    local x,y,w,h = screenRect(icon,root,true)
+    if x and x>=bx-2 and y>=by-2 and x+w<=bx+bw+2 and y+h<=by+bh+2 then return x,y,w,h end
+    return bx,by,bw,bh
+end
+
+local function drawSource(source,root)
+    local seen,eligible,placed,marked = 0,0,0,0
+    local why,sample
+    local function visit(button,bag,slot,window)
+        seen = seen+1
+        local row = getSlot(bag,slot)
+        if not row then return end
+        eligible = eligible+1
+        local alpha = button:GetEffectiveAlpha()
+        if not finite(alpha) or alpha<=0 then return end
+        local x,y,w,h = slotRect(button,root)
+        if not x then why="unavailable-slot-geometry"; return end
+        if x+w<=0 or y+h<=0 or x>=root.width or y>=root.height then
+            why="slot-off-screen"
+            return
+        end
+        -- Bags and their artwork can be raised within a stratum as windows gain focus.
+        local nativeRank = math.max(ranks.MEDIUM,strataRank(button),strataRank(window))
+        local rank = math.min(nativeRank+1,#strata)
+        placed = placed+1
+        local entry = borderAt(source.borders,placed)
+        drawSlot(entry,row.status,alpha,rank,x,y,w,h)
+        local layer = entry.border.layer
+        local lx,ly,lw,lh = screenRect(layer,root)
+        local aligned = lx and math.abs(lx-x)<2 and math.abs(ly-y)<2
+            and math.abs(lw-w)<2 and math.abs(lh-h)<2
+        local actualAlpha = layer:GetEffectiveAlpha()
+        local edge = entry.border.edges[1]
+        local shown = aligned and finite(actualAlpha) and actualAlpha>0
+            and visible(edge) and pixelRect(edge)
+        if shown then marked = marked+1 else why="border-layout-unconfirmed" end
+        if placed==1 then
+            sample = {
+                from=strata[nativeRank] or "TOOLTIP",to=layer:GetFrameStrata(),
+                x=x,y=y,w=w,h=h,lx=lx,ly=ly,lw=lw,lh=lh,alpha=actualAlpha,
+            }
+        end
+    end
+    local status = source.visit(visit,source.key)
+    why = why or status
+    if not why and seen==0 then why="no-visible-slots" end
+    if not why and eligible==0 then why="no-quest-items" end
+    addon.SetDiagnosticStatus(source.key,seen,marked,why,sample)
+    return placed
+end
+
+local function updateBorders(root)
+    local master = enabled("slotBorders")
+    for _, source in ipairs(sources) do
+        local count,why = 0
+        if not master then why="border-master-off"
+        elseif not root then why="unavailable-ui-geometry"
+        elseif not addon.IsFeatureEnabled(source.key) then why="disabled"
+        else
+            local ok,placed = addon.RunFeature(source.key,drawSource,source,root)
+            if ok then count=placed else why="error" end
+        end
+        if why then addon.SetDiagnosticStatus(source.key,0,0,why) end
+        for i=count+1,#source.borders do
+            local entry = source.borders[i]
             entry.status = nil
-            addon.UpdateQuestBorder(entry.border,nil)
-            entry.frame:Hide()
+            if entry.frame:IsShown() then
+                entry.frame:Hide()
+                syncAnimation(entry.border)
+            end
         end
     end
 end
 
 local function hoveredSlot()
-    if not enabled("slotTooltips") or not visible(GameTooltip) or not GameTooltip.GetPrimaryTooltipInfo then return end
+    if not visible(GameTooltip) or not GameTooltip.GetPrimaryTooltipInfo then return end
     local info = GameTooltip:GetPrimaryTooltipInfo()
+    if readable(info) and info==nil then return nil,nil,nil,true end
     if not accessibleTable(info) or not readable(info.getterName) or info.getterName~="GetBagItem"
         or not readable(info.append) or info.append or not accessibleTable(info.getterArgs) then return end
     local bag,slot = info.getterArgs[1],info.getterArgs[2]
@@ -292,46 +410,106 @@ local function hoveredSlot()
     if not row then return end
     local data = info.tooltipData
     if accessibleTable(data) and finite(data.id) and data.id>0 and data.id~=row.id then return end
-    return row
+    return row,bag,slot
 end
 
-local function updateTooltip()
-    local row = hoveredSlot()
-    local x,y,w,h
-    if row then x,y,w,h = screenRect(GameTooltip,GameTooltip) end
+local function hideTooltip()
+    if companion and companion:IsShown() then companion:Hide() end
+    displayed = nil
+end
+
+local function collectLine(lines,text,r,g,b,wrap)
+    lines[#lines+1] = {text,r,g,b,wrap}
+end
+
+local function sameLines(first,second)
+    if not first or #first~=#second then return false end
+    for i, line in ipairs(first) do
+        for field=1,5 do
+            if line[field]~=second[i][field] then return false end
+        end
+    end
+    return true
+end
+
+local function updateTooltip(root)
+    local row,bag,slot,refreshing = hoveredSlot()
+    local owner = (row or refreshing) and GameTooltip:GetOwner()
+    if not accessibleRegion(owner) then owner = nil end
+    local sameOwner = displayed and owner and rawequal(displayed.owner,owner)
+    local now = GetTime()
+    if not row then
+        -- Blizzard replaces the tooltip data during a refresh of the same bag slot.
+        if refreshing and sameOwner and visible(owner) and now-displayed.lastData<=0.25 then return true end
+        hideTooltip()
+        return
+    end
+    if not root then hideTooltip(); return end
+    local x,y,w,h = screenRect(GameTooltip,root,true)
     if not x then
-        if companion then companion:Hide() end
-        displayed = nil
+        if sameOwner and displayed.bag==bag and displayed.slot==slot and displayed.id==row.id then
+            displayed.lastData = now
+            return true
+        end
+        hideTooltip()
         return
     end
     if not companion then
         companion = CreateFrame("GameTooltip","QuestfundSlotTooltip",UIParent,"GameTooltipTemplate")
         companion:SetFrameStrata("TOOLTIP")
         companion:SetClampedToScreen(true)
-        companion:EnableMouse(false)
+        disableMouse(companion)
     end
-    if displayed~=row then
+    displayed = displayed or {}
+    if not companion:IsOwned(UIParent) then
         companion:SetOwner(UIParent,"ANCHOR_NONE")
-        companion:ClearLines()
-        addon.AppendQuestTooltip(companion,row)
-        companion:Show()
-        displayed = row
+        displayed.lines,displayed.row = nil,nil
     end
-    companion:ClearAllPoints()
-    if x>=companion:GetWidth()+7 then
-        companion:SetPoint("TOPRIGHT",UIParent,"BOTTOMLEFT",x-7,y+h)
-    elseif x+w+companion:GetWidth()+7<=UIParent:GetWidth() then
-        companion:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",x+w+7,y+h)
-    elseif y>=companion:GetHeight()+7 then
-        companion:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",x,y-7)
+    local changed
+    if displayed.row~=row then
+        local lines = {AddLine=collectLine}
+        addon.AppendQuestTooltip(lines,row)
+        if not sameLines(displayed.lines,lines) then
+            companion:ClearLines()
+            for _, line in ipairs(lines) do companion:AddLine(unpack(line,1,5)) end
+            displayed.lines = lines
+            changed = true
+        end
+        displayed.row = row
+    end
+    displayed.owner,displayed.bag,displayed.slot,displayed.id = owner,bag,slot,row.id
+    displayed.lastData = now
+    local point,left,bottom
+    local width,height = companion:GetWidth(),companion:GetHeight()
+    if x>=width+7 then
+        point,left,bottom = "TOPRIGHT",x-7,y+h
+    elseif x+w+width+7<=root.width then
+        point,left,bottom = "TOPLEFT",x+w+7,y+h
+    elseif y>=height+7 then
+        point,left,bottom = "TOPLEFT",x,y-7
     else
-        companion:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",x,y+h+7)
+        point,left,bottom = "BOTTOMLEFT",x,y+h+7
     end
+    if displayed.point~=point or math.abs(left-displayed.left)>0.5 or math.abs(bottom-displayed.bottom)>0.5 then
+        companion:ClearAllPoints()
+        companion:SetPoint(point,UIParent,"BOTTOMLEFT",left,bottom)
+        displayed.point,displayed.left,displayed.bottom = point,left,bottom
+    end
+    if changed or not companion:IsShown() then companion:Show() end
+    return true
 end
 
 local function update()
-    updateBorders()
-    updateTooltip()
+    local root = rootGeometry()
+    updateBorders(root)
+    local ok,shown = addon.RunFeature("slotTooltips",updateTooltip,root)
+    if not ok then hideTooltip() end
+    addon.SetDiagnosticStatus("slotTooltips",nil,shown and 1 or 0)
+end
+
+function addon.RefreshSlotDecorations()
+    if addon.UpdateSlotToggleLabels then addon.UpdateSlotToggleLabels() end
+    addon.RefreshQuestSlots()
 end
 
 function addon.RefreshQuestSlots()

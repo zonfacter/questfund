@@ -1,4 +1,4 @@
-# Questfund 0.8.1
+# Questfund 0.9.1
 
 Questfund durchsucht den Rucksack, die ausgerüsteten Taschen und die persönliche Bank in **World of Warcraft: Forever**. Dazu kommen Reagenzientasche und Reagenzienbank, soweit der Client sie anbietet. Öffne das Fenster mit `/questfund`. Mit Titan Panel findest du **Questfund** unter **Interface**.
 
@@ -14,7 +14,7 @@ Klicke im Fensterkopf auf **English · Reload** oder **Deutsch · Neu laden**. Q
 
 ## Farbränder und Tooltips
 
-In den WoW-Standardtaschen und in der geöffneten persönlichen Bank markiert Questfund die Gegenstände direkt am Platz. Die Farben gelten auch in der kombinierten Taschenansicht. Die Tabelle zeigt die Standardfarben.
+Questfund markiert Gegenstände direkt am Platz in den WoW-Standardtaschen mit kombinierter Ansicht, in Bagnon und in der geöffneten persönlichen Bank mit BagnonBank oder der WoW-Ansicht. Bei Bagnon gelten die Markierungen für die aktuellen Taschen und die Persönliche Bank deines eingeloggten Charakters. Die Tabelle zeigt die Standardfarben.
 
 | Farbe | Bedeutung |
 | --- | --- |
@@ -26,6 +26,12 @@ In den WoW-Standardtaschen und in der geöffneten persönlichen Bank markiert Qu
 Unter `/questfund` → **Farbränder** kannst du jede der fünf Statusfarben einzeln ändern. Der **Glow-Stärke**-Regler reicht von 0 % (nur der Farbrand) bis 100 %. **Blinken** lässt die Ränder sanft pulsieren. Die Vorschau zeigt die Änderungen sofort. Deine Einstellungen werden pro Charakter gespeichert. **Standardwerte** stellt die ursprünglichen Farben, 35 % Glow und ausgeschaltetes Blinken wieder her.
 
 Beim Darüberfahren erscheint neben dem WoW-Tooltip eine Questfund-Karte mit Statussymbol und bekannten Questnamen. Aktive Quests stehen zuerst. Bei wiederholbaren Abgaben zeigt sie soweit verfügbar die benötigte Menge, den Taschenbestand, die Fehlmenge und den Abgabeort. Die Karte funktioniert auch bei anderen Taschenansichten, wenn sie den angezeigten Gegenstand über einen Live-Taschen- oder Bankplatz an WoW melden. Unter `/questfund` kannst du **Farbränder** und **Tooltips** getrennt ein- und ausschalten.
+
+## Diagnose
+
+Öffne **Diagnose** im Questfund-Fenster oder verwende `/questfund diagnose`. Dort kannst du die Farbränder für WoW, Bagnon und BagnonBank sowie die Tooltip-Karte einzeln schalten. Wenn diese Funktionen einen zuordenbaren Fehler auslösen, pausiert Questfund die betroffene Funktion für die Sitzung. Mit **Pausierte Funktionen neu starten** kannst du sie erneut testen.
+
+Öffne die betroffene Tasche oder Bank, klicke **Fehlerbericht auswählen** und kopiere den Text mit **Strg+C**. Der Bericht enthält Versionsdaten, die Zahl erkannter und markierter Plätze, die Position und Zeichenebene eines Beispielrands sowie bereinigte Fehlerangaben. **Fehlerprotokoll** schaltet die lokale Mitschrift ein oder aus.
 
 ## Questfund-Fenster
 

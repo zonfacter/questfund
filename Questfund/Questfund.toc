@@ -3,18 +3,20 @@
 ## Notes: Questgegenstände, Farbränder und Tooltips in Taschen und Bank.
 ## Notes-enUS: Quest items, colored borders, and tooltips in bags and bank.
 ## Notes-enGB: Quest items, coloured borders, and tooltips in bags and bank.
-## Version: 0.8.1
+## Version: 0.9.1
 ## X-License: GPL-3.0-only
 ## OptionalDeps: Titan
 ## SavedVariablesPerCharacter: QuestfundDB
 
 Sprache.lua
+Diagnose.lua
 QuestIndex.lua
 AbgabeIndex.lua
 QuestorteIndex.lua
 Inventar.lua
 Questorte.lua
 QuestTooltip.lua
+BagnonAnzeige.lua
 InventarMarkierung.lua
 AbgabeKarte.lua
 AbgabeKarte.xml
